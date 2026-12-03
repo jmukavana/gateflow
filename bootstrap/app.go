@@ -15,6 +15,7 @@ import (
 	"app/database/seeders"
 	"app/jobs"
 	"app/listeners"
+	"app/middleware"
 	"app/models"
 	"app/resources"
 	"app/routes"
@@ -54,8 +55,16 @@ func Options() laravel.Options {
 }
 
 func share(r *web.Request) (inertia.Props, error) {
-	return inertia.Props{
+	props := inertia.Props{
 		"name":   config.From(r).App.Name,
 		"status": r.Session().Get("status"),
-	}, nil
+	}
+	if user := models.CurrentUser(r); user != nil {
+		props["auth"] = map[string]any{"user": user}
+		if org, member, err := middleware.ResolveActiveOrganization(r); err == nil && org != nil {
+			props["currentOrganization"] = org
+			props["currentRole"] = member.Role
+		}
+	}
+	return props, nil
 }

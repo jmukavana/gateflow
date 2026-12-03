@@ -3,15 +3,76 @@ package routes
 import (
 	"net/http"
 
+	"go.laravel.com/auth"
 	"go.laravel.com/config"
 	"go.laravel.com/routing"
 	"go.laravel.com/web"
 
+	authhandler "app/handlers/auth"
+	"app/handlers/analytics"
+	"app/handlers/apikeyrotations"
+	"app/handlers/apikeys"
+	"app/handlers/invitationaccepts"
+	"app/handlers/invitations"
+	"app/handlers/members"
+	"app/handlers/organizations"
+	"app/handlers/orgswitches"
+	"app/handlers/projects"
+	"app/handlers/ratelimits"
+	"app/handlers/upstreamroutes"
 	"app/handlers/welcome"
 )
 
 func Web(route *routing.Router, cfg *config.Config) {
 	route.Get("/", welcome.Show)
+
+	route.Middleware(auth.RedirectIfAuthenticated{}).Group(func(route *routing.Router) {
+		route.Get("/login", authhandler.ShowLogin).Name("login")
+		route.Post("/login", authhandler.Login)
+		route.Get("/register", authhandler.ShowRegister).Name("register")
+		route.Post("/register", authhandler.Register)
+	})
+
+	route.Middleware(auth.Authenticate{}).Group(func(route *routing.Router) {
+		route.Post("/logout", authhandler.Logout).Name("logout")
+
+		route.Get("/organizations", organizations.Index).Name("organizations.index")
+		route.Post("/organizations", organizations.Store).Name("organizations.store")
+		route.Get("/organizations/{organization}", organizations.Show).Name("organizations.show")
+		route.Put("/organizations/{organization}", organizations.Update).Name("organizations.update")
+		route.Delete("/organizations/{organization}", organizations.Destroy).Name("organizations.destroy")
+		route.Post("/organizations/{organization}/switch", orgswitches.Store).Name("organizations.switch")
+
+		route.Get("/organizations/{organization}/members", members.Index).Name("organizations.members.index")
+		route.Patch("/organizations/{organization}/members/{member}", members.Update).Name("organizations.members.update")
+		route.Delete("/organizations/{organization}/members/{member}", members.Destroy).Name("organizations.members.destroy")
+
+		route.Post("/organizations/{organization}/invitations", invitations.Store).Name("organizations.invitations.store")
+		route.Delete("/organizations/{organization}/invitations/{invitation}", invitations.Destroy).Name("organizations.invitations.destroy")
+
+		route.Post("/invitations/{token}/accept", invitationaccepts.Store).Name("invitations.accept")
+
+		route.Get("/projects", projects.Index).Name("projects.index")
+		route.Post("/projects", projects.Store).Name("projects.store")
+		route.Get("/projects/{project}", projects.Show).Name("projects.show")
+		route.Put("/projects/{project}", projects.Update).Name("projects.update")
+		route.Delete("/projects/{project}", projects.Destroy).Name("projects.destroy")
+
+		route.Post("/projects/{project}/routes", upstreamroutes.Store).Name("projects.routes.store")
+		route.Put("/projects/{project}/routes/{route}", upstreamroutes.Update).Name("projects.routes.update")
+		route.Delete("/projects/{project}/routes/{route}", upstreamroutes.Destroy).Name("projects.routes.destroy")
+
+		route.Get("/api-keys", apikeys.Index).Name("apikeys.index")
+		route.Post("/projects/{project}/api-keys", apikeys.Store).Name("projects.apikeys.store")
+		route.Delete("/projects/{project}/api-keys/{apikey}", apikeys.Destroy).Name("projects.apikeys.destroy")
+		route.Post("/projects/{project}/api-keys/{apikey}/rotate", apikeyrotations.Store).Name("projects.apikeys.rotate")
+
+		route.Get("/rate-limits", ratelimits.Index).Name("ratelimits.index")
+		route.Post("/rate-limits", ratelimits.Store).Name("ratelimits.store")
+		route.Delete("/rate-limits/{rule}", ratelimits.Destroy).Name("ratelimits.destroy")
+
+		route.Get("/analytics", analytics.Index).Name("analytics.index")
+	})
 
 	route.Fallback(func(*web.Request) *web.Response {
 		return web.Abort(http.StatusNotFound)
