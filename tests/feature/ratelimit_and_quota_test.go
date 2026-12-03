@@ -1,6 +1,7 @@
 package feature_test
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -30,8 +31,9 @@ func TestGatewayEnforcesRateLimitsAndMonthlyQuota(t *testing.T) {
 	if err := svcs.Redis.Ping(client.Context()).Err(); err != nil {
 		t.Skipf("redis unavailable: %v", err)
 	}
+	_ = svcs.Redis.FlushDB(client.Context()).Err()
 	t.Cleanup(func() {
-		_ = svcs.Redis.FlushDB(client.Context()).Err()
+		_ = svcs.Redis.FlushDB(context.Background()).Err()
 	})
 
 	owner := client.Create(factories.User)

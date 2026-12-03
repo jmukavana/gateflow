@@ -7,7 +7,6 @@ import (
 	laravel "go.laravel.com"
 	"go.laravel.com/config"
 
-	"app/actions"
 	"app/services/gateway"
 	"app/services/ratelimit"
 )
@@ -29,7 +28,7 @@ func New(env *config.Env, app *laravel.App) Services {
 	engine := gateway.NewEngine(env.String("APP_KEY", ""), false)
 	engine.Limiter = ratelimit.NewRedisLimiter(rdb, failOpen)
 	engine.Quotas = ratelimit.NewRedisQuotaManager(rdb, failOpen)
-	engine.Publisher = actions.QueueUsagePublisher{}
+	engine.Publisher = queueUsagePublisher{}
 
 	return Services{
 		Redis:   rdb,

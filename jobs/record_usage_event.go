@@ -2,10 +2,18 @@ package jobs
 
 import (
 	"context"
+	"encoding/json"
 	"time"
 
 	"github.com/google/uuid"
+	"go.laravel.com/date"
 	"go.laravel.com/db"
+	"go.laravel.com/mail"
+	"go.laravel.com/model"
+	"go.laravel.com/queue"
+
+	"app/mails"
+	"app/models"
 )
 
 type RecordUsageEvent struct {
@@ -107,6 +115,113 @@ func (j RecordUsageEvent) Handle(ctx context.Context) error {
 			return err
 		}
 
-		return nil
+		return j.checkQuotaThresholds(ctx, period)
 	})
+}
+
+func (j RecordUsageEvent) checkQuotaThresholds(ctx context.Context, period string) error {
+	mq, err := model.Query[models.MonthlyQuota]().
+		Where("api_key_id", "=", j.APIKeyID).
+		Where("billing_period", "=", period).
+		First(ctx)
+	if err != nil || mq.QuotaLimit <= 0 {
+		return nil
+	}
+
+	pct := int((mq.UsedCount * 100) / mq.QuotaLimit)
+	var crossed int
+	for _, t := range []int{100, 90, 80, 50} {
+		if pct >= t && mq.LastAlertThreshold < t {
+			crossed = t
+			break
+		}
+	}
+	if crossed == 0 {
+		return nil
+	}
+
+	// Atomically claim the threshold so concurrent workers never send duplicate alerts
+	res, err := db.Exec(ctx, `
+		UPDATE monthly_quotas
+		SET last_alert_threshold = ?, updated_at = NOW()
+		WHERE id = ? AND last_alert_threshold < ?
+	`, crossed, mq.ID, crossed)
+	if err != nil {
+		return err
+	}
+	n, _ := res.RowsAffected()
+	if n == 0 {
+		return nil
+	}
+
+	org, err := model.Find[models.Organization](ctx, j.OrganizationID)
+	if err != nil {
+		return nil
+	}
+	apiKey, err := model.Find[models.APIKey](ctx, j.APIKeyID)
+	if err != nil {
+		return nil
+	}
+
+	if org.BillingEmail != nil && *org.BillingEmail != "" {
+		_ = mail.To(mail.Addr(*org.BillingEmail)).Send(ctx, mails.QuotaThresholdReached{
+			OrganizationName: org.Name,
+			APIKeyName:       apiKey.Name,
+			BillingPeriod:    period,
+			ThresholdPercent: crossed,
+			UsedCount:        mq.UsedCount,
+			QuotaLimit:       mq.QuotaLimit,
+		})
+		_ = model.Create(ctx, &models.NotificationLog{
+			UUID:             uuid.New(),
+			OrganizationID:   org.ID,
+			APIKeyID:         &apiKey.ID,
+			Channel:          "email",
+			EventType:        "quota.threshold_reached",
+			Recipient:        *org.BillingEmail,
+			ThresholdPercent: &crossed,
+			BillingPeriod:    &period,
+			Status:           "sent",
+		})
+	}
+
+	endpoints, err := model.Query[models.WebhookEndpoint]().
+		Where("organization_id", "=", org.ID).
+		Where("is_enabled", "=", true).
+		Get(ctx)
+	if err != nil || len(endpoints) == 0 {
+		return nil
+	}
+
+	payloadBytes, _ := json.Marshal(map[string]any{
+		"event_id":          uuid.NewString(),
+		"event_type":        "quota.threshold_reached",
+		"organization_id":   org.UUID.String(),
+		"project_id":        j.ProjectID,
+		"api_key_id":        apiKey.UUID.String(),
+		"billing_period":    period,
+		"threshold_percent": crossed,
+		"used_count":        mq.UsedCount,
+		"quota_limit":       mq.QuotaLimit,
+		"timestamp":         date.Now(ctx).UTC().Format(time.RFC3339),
+	})
+
+	for _, ep := range endpoints {
+		if ep.ProjectID != nil && *ep.ProjectID != j.ProjectID {
+			continue
+		}
+		del := models.WebhookDelivery{
+			UUID:              uuid.New(),
+			WebhookEndpointID: ep.ID,
+			EventID:           uuid.New(),
+			EventType:         "quota.threshold_reached",
+			Payload:           string(payloadBytes),
+			Status:            "pending",
+		}
+		if err := model.Create(ctx, &del); err == nil {
+			_, _ = queue.Dispatch(ctx, DeliverWebhook{DeliveryID: del.ID})
+		}
+	}
+
+	return nil
 }

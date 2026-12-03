@@ -1,4 +1,4 @@
-package actions
+package services
 
 import (
 	"context"
@@ -9,10 +9,10 @@ import (
 	"app/services/gateway"
 )
 
-type QueueUsagePublisher struct{}
+type queueUsagePublisher struct{}
 
-func (QueueUsagePublisher) Publish(ctx context.Context, ev gateway.UsageEvent) {
-	_ = queue.Dispatch(ctx, jobs.RecordUsageEvent{
+func (queueUsagePublisher) Publish(ctx context.Context, ev gateway.UsageEvent) {
+	_, _ = queue.Dispatch(ctx, jobs.RecordUsageEvent{
 		EventID:        ev.EventID,
 		RequestID:      ev.RequestID,
 		OrganizationID: ev.OrganizationID,

@@ -20,6 +20,7 @@ import (
 	"app/handlers/projects"
 	"app/handlers/ratelimits"
 	"app/handlers/upstreamroutes"
+	"app/handlers/webhooks"
 	"app/handlers/welcome"
 )
 
@@ -72,6 +73,12 @@ func Web(route *routing.Router, cfg *config.Config) {
 		route.Delete("/rate-limits/{rule}", ratelimits.Destroy).Name("ratelimits.destroy")
 
 		route.Get("/analytics", analytics.Index).Name("analytics.index")
+
+		route.Get("/webhooks", webhooks.Index).Name("webhooks.index")
+		route.Post("/webhooks", webhooks.Store).Name("webhooks.store")
+		route.Delete("/webhooks/{webhook}", webhooks.Destroy).Name("webhooks.destroy")
+		route.Post("/webhooks/{webhook}/rotate", webhooks.RotateSecret).Name("webhooks.rotate")
+		route.Post("/webhook-deliveries/{delivery}/retry", webhooks.RetryDelivery).Name("webhooks.deliveries.retry")
 	})
 
 	route.Fallback(func(*web.Request) *web.Response {
