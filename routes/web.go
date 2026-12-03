@@ -8,17 +8,23 @@ import (
 	"go.laravel.com/routing"
 	"go.laravel.com/web"
 
-	authhandler "app/handlers/auth"
 	"app/handlers/analytics"
+	"app/handlers/apidocs"
 	"app/handlers/apikeyrotations"
 	"app/handlers/apikeys"
+	authhandler "app/handlers/auth"
+	"app/handlers/dashboard"
 	"app/handlers/invitationaccepts"
 	"app/handlers/invitations"
 	"app/handlers/members"
+	"app/handlers/metrics"
+	"app/handlers/notifications"
 	"app/handlers/organizations"
 	"app/handlers/orgswitches"
 	"app/handlers/projects"
+	"app/handlers/quotas"
 	"app/handlers/ratelimits"
+	"app/handlers/settings"
 	"app/handlers/upstreamroutes"
 	"app/handlers/webhooks"
 	"app/handlers/welcome"
@@ -26,6 +32,7 @@ import (
 
 func Web(route *routing.Router, cfg *config.Config) {
 	route.Get("/", welcome.Show)
+	route.Get("/metrics", metrics.Show).Name("metrics")
 
 	route.Middleware(auth.RedirectIfAuthenticated{}).Group(func(route *routing.Router) {
 		route.Get("/login", authhandler.ShowLogin).Name("login")
@@ -36,6 +43,7 @@ func Web(route *routing.Router, cfg *config.Config) {
 
 	route.Middleware(auth.Authenticate{}).Group(func(route *routing.Router) {
 		route.Post("/logout", authhandler.Logout).Name("logout")
+		route.Get("/dashboard", dashboard.Index).Name("dashboard")
 
 		route.Get("/organizations", organizations.Index).Name("organizations.index")
 		route.Post("/organizations", organizations.Store).Name("organizations.store")
@@ -56,6 +64,7 @@ func Web(route *routing.Router, cfg *config.Config) {
 		route.Get("/projects", projects.Index).Name("projects.index")
 		route.Post("/projects", projects.Store).Name("projects.store")
 		route.Get("/projects/{project}", projects.Show).Name("projects.show")
+		route.Get("/projects/{project}/openapi.json", apidocs.Show).Name("projects.openapi")
 		route.Put("/projects/{project}", projects.Update).Name("projects.update")
 		route.Delete("/projects/{project}", projects.Destroy).Name("projects.destroy")
 
@@ -79,6 +88,10 @@ func Web(route *routing.Router, cfg *config.Config) {
 		route.Delete("/webhooks/{webhook}", webhooks.Destroy).Name("webhooks.destroy")
 		route.Post("/webhooks/{webhook}/rotate", webhooks.RotateSecret).Name("webhooks.rotate")
 		route.Post("/webhook-deliveries/{delivery}/retry", webhooks.RetryDelivery).Name("webhooks.deliveries.retry")
+
+		route.Get("/quotas", quotas.Index).Name("quotas.index")
+		route.Get("/notifications", notifications.Index).Name("notifications.index")
+		route.Get("/settings", settings.Index).Name("settings.index")
 	})
 
 	route.Fallback(func(*web.Request) *web.Response {

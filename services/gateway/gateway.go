@@ -16,18 +16,22 @@ import (
 	"go.laravel.com/db"
 	"go.laravel.com/model"
 	"go.laravel.com/web"
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/propagation"
 
 	"app/actions"
 	"app/models"
+	"app/services/metrics"
 )
 
 const maxRequestBodyBytes = 10 << 20 // 10 MiB
 
 type RateLimitDecision struct {
-	Allowed   bool
-	Limit     int
-	Remaining int
-	ResetUnix int64
+	Allowed    bool
+	Limit      int
+	Remaining  int
+	ResetUnix  int64
 	RetryAfter int
 }
 
@@ -96,10 +100,17 @@ func jsonError(status int, code, message, requestID string) *web.Response {
 
 func (e *Engine) Handle(r *web.Request) *web.Response {
 	start := time.Now()
+	metrics.Default.ActiveRequests.Add(1)
+	defer metrics.Default.ActiveRequests.Add(-1)
+
+	ctx, span := otel.Tracer("gateflow/gateway").Start(r, "gateway.handle")
+	defer span.End()
+
 	requestID := strings.TrimSpace(r.Header.Get("X-Request-Id"))
 	if requestID == "" {
 		requestID = uuid.NewString()
 	}
+	span.SetAttributes(attribute.String("gateflow.request_id", requestID))
 
 	rawKey := extractAPIKey(r.Request)
 	if rawKey == "" {
@@ -158,6 +169,8 @@ func (e *Engine) Handle(r *web.Request) *web.Response {
 			"X-RateLimit-Reset":     strconv.FormatInt(dec.ResetUnix, 10),
 		}
 		if !dec.Allowed {
+			metrics.Default.RateLimitRejections.Add(1)
+			metrics.Default.RecordRequest(http.StatusTooManyRequests, time.Since(start).Milliseconds())
 			resp := jsonError(http.StatusTooManyRequests, "rate_limit_exceeded", "Rate limit exceeded.", requestID)
 			for k, v := range rlHeaders {
 				resp = resp.WithHeader(k, v)
@@ -176,6 +189,8 @@ func (e *Engine) Handle(r *web.Request) *web.Response {
 			return jsonError(http.StatusServiceUnavailable, "quota_unavailable", "Quota service unavailable.", requestID)
 		}
 		if !allowed {
+			metrics.Default.QuotaRejections.Add(1)
+			metrics.Default.RecordRequest(http.StatusTooManyRequests, time.Since(start).Milliseconds())
 			e.publishEvent(r, requestID, apiKey, &project, matched, http.StatusTooManyRequests, 0, start, 0, "quota_exceeded")
 			return jsonError(http.StatusTooManyRequests, "quota_exceeded", "Monthly request quota exhausted.", requestID)
 		}
@@ -225,11 +240,12 @@ func (e *Engine) Handle(r *web.Request) *web.Response {
 			}
 		}
 
-		req, err := http.NewRequestWithContext(r, r.Method, targetURL.String(), bytes.NewReader(bodyBytes))
+		req, err := http.NewRequestWithContext(ctx, r.Method, targetURL.String(), bytes.NewReader(bodyBytes))
 		if err != nil {
 			return jsonError(http.StatusBadGateway, "upstream_request_error", "Failed to construct upstream request.", requestID)
 		}
 		copySafeHeaders(req.Header, r.Header)
+		otel.GetTextMapPropagator().Inject(ctx, propagation.HeaderCarrier(req.Header))
 		req.Header.Set("X-Request-Id", requestID)
 		if ip := r.IP(); ip != "" {
 			req.Header.Set("X-Forwarded-For", ip)
@@ -253,13 +269,18 @@ func (e *Engine) Handle(r *web.Request) *web.Response {
 
 	if upErr != nil {
 		e.Breaker.RecordFailure(targetURL.Host)
+		metrics.Default.UpstreamErrors.Add(1)
 		if errors.Is(upErr, context.DeadlineExceeded) || strings.Contains(upErr.Error(), "Timeout") {
+			metrics.Default.RecordRequest(http.StatusGatewayTimeout, time.Since(start).Milliseconds())
 			e.publishEvent(r, requestID, apiKey, &project, matched, http.StatusGatewayTimeout, 0, start, 0, "upstream_timeout")
 			return jsonError(http.StatusGatewayTimeout, "upstream_timeout", "Upstream service timed out.", requestID)
 		}
+		metrics.Default.RecordRequest(http.StatusBadGateway, time.Since(start).Milliseconds())
 		e.publishEvent(r, requestID, apiKey, &project, matched, http.StatusBadGateway, 0, start, 0, "upstream_error")
 		return jsonError(http.StatusBadGateway, "upstream_error", "Upstream service request failed.", requestID)
 	}
+
+	metrics.Default.RecordRequest(upResp.StatusCode, time.Since(start).Milliseconds())
 	if upResp.StatusCode >= 500 {
 		e.Breaker.RecordFailure(targetURL.Host)
 	} else {

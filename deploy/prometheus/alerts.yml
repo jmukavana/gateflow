@@ -1,0 +1,17 @@
+groups:
+  - name: gateflow_gateway
+    rules:
+      - alert: HighGatewayErrorRate
+        expr: rate(gateflow_gateway_requests_total{status="5xx"}[5m]) / clamp_min(rate(gateflow_gateway_requests_total[5m]), 1) > 0.05
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "GateFlow 5xx error rate exceeds 5%"
+      - alert: HighUpstreamErrors
+        expr: rate(gateflow_gateway_upstream_errors_total[5m]) > 1
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Elevated upstream proxy errors detected"

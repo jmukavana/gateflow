@@ -1,0 +1,28 @@
+{
+  "title": "GateFlow API Gateway",
+  "uid": "gateflow-overview",
+  "schemaVersion": 39,
+  "panels": [
+    {
+      "id": 1,
+      "title": "Gateway Requests / sec",
+      "type": "timeseries",
+      "targets": [{ "expr": "rate(gateflow_gateway_requests_total[1m])", "legendFormat": "{{status}}" }]
+    },
+    {
+      "id": 2,
+      "title": "Rate Limit & Quota Rejections",
+      "type": "timeseries",
+      "targets": [
+        { "expr": "rate(gateflow_gateway_rate_limit_rejections_total[1m])", "legendFormat": "rate_limit" },
+        { "expr": "rate(gateflow_gateway_quota_rejections_total[1m])", "legendFormat": "quota" }
+      ]
+    },
+    {
+      "id": 3,
+      "title": "In-Flight Requests",
+      "type": "stat",
+      "targets": [{ "expr": "gateflow_gateway_active_requests" }]
+    }
+  ]
+}
