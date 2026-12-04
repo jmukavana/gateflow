@@ -89,11 +89,10 @@ export default function APIKeysIndex({
                                     <p className="font-medium text-sm">
                                         {k.name}{' '}
                                         <span
-                                            className={`ml-1 text-xs ${
-                                                k.revoked_at
-                                                    ? 'text-rose-600 dark:text-rose-400'
-                                                    : 'text-emerald-600 dark:text-emerald-400'
-                                            }`}
+                                            className={`ml-1 text-xs ${k.revoked_at
+                                                ? 'text-rose-600 dark:text-rose-400'
+                                                : 'text-emerald-600 dark:text-emerald-400'
+                                                }`}
                                         >
                                             ({k.revoked_at ? 'Revoked' : 'Active'})
                                         </span>
