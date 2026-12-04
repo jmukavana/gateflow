@@ -159,6 +159,7 @@ gateflow/
 
 ## Documentation
 
+- [USER_GUIDE.md](USER_GUIDE.md) — Step-by-step guide to using GateFlow & integrating consumer apps
 - [ARCHITECTURE.md](ARCHITECTURE.md) — Modular monolith design, Data Plane lifecycle & ADRs
 - [DATABASE.md](DATABASE.md) — Entity-relationship diagram, schema reference & retention policy
 - [API.md](API.md) — Data Plane request/response contract, error codes & webhook signature verification
