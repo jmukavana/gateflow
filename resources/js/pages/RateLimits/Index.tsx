@@ -27,6 +27,10 @@ interface APIKey {
     prefix: string;
 }
 
+const cardCls = 'rounded-xl border border-slate-200 bg-white shadow-xs dark:border-slate-800 dark:bg-slate-900/70 dark:shadow-none';
+const inputCls =
+    'w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100';
+
 export default function RateLimitsIndex({
     rules = [],
     projects = [],
@@ -72,11 +76,13 @@ export default function RateLimitsIndex({
             <div className="mx-auto max-w-6xl space-y-6">
                 <div>
                     <h1 className="text-2xl font-semibold tracking-tight">Distributed Rate Limits</h1>
-                    <p className="text-sm text-slate-400">Redis-backed atomic limits enforced across organizations, projects, API keys, and environments.</p>
+                    <p className="text-sm text-slate-500 dark:text-slate-400">
+                        Redis-backed atomic limits enforced across organizations, projects, API keys, and environments.
+                    </p>
                 </div>
 
-                <div className="rounded-xl border border-indigo-500/30 bg-indigo-500/5 p-4 flex items-start gap-3 text-xs text-slate-300">
-                    <Info className="h-4 w-4 text-indigo-400 shrink-0 mt-0.5" />
+                <div className="rounded-xl border border-indigo-200 bg-indigo-50 p-4 dark:border-indigo-500/30 dark:bg-indigo-500/5 flex items-start gap-3 text-xs text-slate-700 dark:text-slate-300">
+                    <Info className="h-4 w-4 text-indigo-600 dark:text-indigo-400 shrink-0 mt-0.5" />
                     <p>
                         <strong>Rule Precedence:</strong> All enabled rules matching an incoming request are evaluated in descending{' '}
                         <code>priority</code> order. If any matching rule rejects the request, the gateway responds immediately with{' '}
@@ -84,57 +90,49 @@ export default function RateLimitsIndex({
                     </p>
                 </div>
 
-                <form onSubmit={submit} className="rounded-xl border border-slate-800 bg-slate-900/70 p-6 grid gap-4 sm:grid-cols-4">
+                <form onSubmit={submit} className={`${cardCls} p-6 grid gap-4 sm:grid-cols-4`}>
                     <div>
-                        <label className="block text-xs text-slate-400 mb-1">Algorithm</label>
-                        <select
-                            value={form.data.algorithm}
-                            onChange={(e) => form.setData('algorithm', e.target.value)}
-                            className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100"
-                        >
+                        <label className="block text-xs text-slate-500 dark:text-slate-400 mb-1">Algorithm</label>
+                        <select value={form.data.algorithm} onChange={(e) => form.setData('algorithm', e.target.value)} className={inputCls}>
                             <option value="sliding_window">Sliding Window Counter</option>
                             <option value="fixed_window">Fixed Window</option>
                             <option value="token_bucket">Token Bucket</option>
                         </select>
                     </div>
                     <div>
-                        <label className="block text-xs text-slate-400 mb-1">Max Requests</label>
+                        <label className="block text-xs text-slate-500 dark:text-slate-400 mb-1">Max Requests</label>
                         <input
                             type="number"
                             min={1}
                             required
                             value={form.data.max_requests}
                             onChange={(e) => form.setData('max_requests', Number(e.target.value))}
-                            className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100"
+                            className={inputCls}
                         />
                     </div>
                     <div>
-                        <label className="block text-xs text-slate-400 mb-1">Window (seconds)</label>
+                        <label className="block text-xs text-slate-500 dark:text-slate-400 mb-1">Window (seconds)</label>
                         <input
                             type="number"
                             min={1}
                             required
                             value={form.data.window_seconds}
                             onChange={(e) => form.setData('window_seconds', Number(e.target.value))}
-                            className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100"
+                            className={inputCls}
                         />
                     </div>
                     <div>
-                        <label className="block text-xs text-slate-400 mb-1">Priority</label>
+                        <label className="block text-xs text-slate-500 dark:text-slate-400 mb-1">Priority</label>
                         <input
                             type="number"
                             value={form.data.priority}
                             onChange={(e) => form.setData('priority', Number(e.target.value))}
-                            className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100"
+                            className={inputCls}
                         />
                     </div>
                     <div>
-                        <label className="block text-xs text-slate-400 mb-1">Project Scope</label>
-                        <select
-                            value={form.data.project_id}
-                            onChange={(e) => form.setData('project_id', e.target.value)}
-                            className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100"
-                        >
+                        <label className="block text-xs text-slate-500 dark:text-slate-400 mb-1">Project Scope</label>
+                        <select value={form.data.project_id} onChange={(e) => form.setData('project_id', e.target.value)} className={inputCls}>
                             <option value="">All Projects (Org-wide)</option>
                             {projects.map((p) => (
                                 <option key={p.id} value={p.id}>
@@ -144,12 +142,8 @@ export default function RateLimitsIndex({
                         </select>
                     </div>
                     <div>
-                        <label className="block text-xs text-slate-400 mb-1">API Key Scope</label>
-                        <select
-                            value={form.data.api_key_id}
-                            onChange={(e) => form.setData('api_key_id', e.target.value)}
-                            className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100"
-                        >
+                        <label className="block text-xs text-slate-500 dark:text-slate-400 mb-1">API Key Scope</label>
+                        <select value={form.data.api_key_id} onChange={(e) => form.setData('api_key_id', e.target.value)} className={inputCls}>
                             <option value="">All API Keys</option>
                             {apiKeys.map((k) => (
                                 <option key={k.id} value={k.id}>
@@ -159,12 +153,8 @@ export default function RateLimitsIndex({
                         </select>
                     </div>
                     <div>
-                        <label className="block text-xs text-slate-400 mb-1">Environment</label>
-                        <select
-                            value={form.data.environment}
-                            onChange={(e) => form.setData('environment', e.target.value)}
-                            className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100"
-                        >
+                        <label className="block text-xs text-slate-500 dark:text-slate-400 mb-1">Environment</label>
+                        <select value={form.data.environment} onChange={(e) => form.setData('environment', e.target.value)} className={inputCls}>
                             <option value="">All Environments</option>
                             <option value="production">Production</option>
                             <option value="staging">Staging</option>
@@ -182,12 +172,12 @@ export default function RateLimitsIndex({
                     </div>
                 </form>
 
-                <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-5">
+                <div className={`${cardCls} p-5`}>
                     {rules.length === 0 ? (
-                        <p className="text-sm text-slate-400">No custom rate-limit rules configured.</p>
+                        <p className="text-sm text-slate-500 dark:text-slate-400">No custom rate-limit rules configured.</p>
                     ) : (
                         <table className="w-full text-left text-sm">
-                            <thead className="text-xs uppercase text-slate-400 border-b border-slate-800">
+                            <thead className="text-xs uppercase text-slate-500 dark:text-slate-400 border-b border-slate-200 dark:border-slate-800">
                                 <tr>
                                     <th className="py-2">Algorithm</th>
                                     <th className="py-2">Limit</th>
@@ -196,14 +186,14 @@ export default function RateLimitsIndex({
                                     <th className="py-2 text-right">Actions</th>
                                 </tr>
                             </thead>
-                            <tbody className="divide-y divide-slate-800/60">
+                            <tbody className="divide-y divide-slate-200 dark:divide-slate-800/60">
                                 {rules.map((r) => (
                                     <tr key={r.id}>
-                                        <td className="py-2.5 font-mono text-xs text-indigo-300">{r.algorithm}</td>
+                                        <td className="py-2.5 font-mono text-xs text-indigo-600 dark:text-indigo-300">{r.algorithm}</td>
                                         <td className="py-2.5">
                                             {r.max_requests} req / {r.window_seconds}s
                                         </td>
-                                        <td className="py-2.5 text-xs text-slate-400">
+                                        <td className="py-2.5 text-xs text-slate-500 dark:text-slate-400">
                                             {r.project_id ? `Project #${r.project_id}` : 'Org-wide'}
                                             {r.api_key_id ? ` · Key #${r.api_key_id}` : ''}
                                             {r.environment ? ` · ${r.environment}` : ''}
@@ -213,7 +203,7 @@ export default function RateLimitsIndex({
                                             <button
                                                 type="button"
                                                 onClick={() => setRuleToDelete(r)}
-                                                className="rounded p-1 text-slate-400 hover:text-rose-400"
+                                                className="rounded p-1 text-slate-500 hover:text-rose-600 dark:text-slate-400 dark:hover:text-rose-400"
                                             >
                                                 <Trash2 className="h-4 w-4" />
                                             </button>

@@ -20,6 +20,10 @@ interface Client {
     contact_email: string | null;
 }
 
+const cardCls = 'rounded-xl border border-slate-200 bg-white shadow-xs dark:border-slate-800 dark:bg-slate-900/70 dark:shadow-none';
+const inputCls =
+    'rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-indigo-500 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100';
+
 export default function APIKeysIndex({
     apiKeys = [],
     clients = [],
@@ -47,7 +51,7 @@ export default function APIKeysIndex({
                 <div className="flex flex-wrap items-center justify-between gap-4">
                     <div>
                         <h1 className="text-2xl font-semibold tracking-tight">API Keys ({apiKeys.length})</h1>
-                        <p className="text-sm text-slate-400">Audit, rotate, or immediately revoke credentials across all projects.</p>
+                        <p className="text-sm text-slate-500 dark:text-slate-400">Audit, rotate, or immediately revoke credentials across all projects.</p>
                     </div>
                     <Link href="/projects" className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-500">
                         Issue Key in Project
@@ -56,18 +60,18 @@ export default function APIKeysIndex({
 
                 <div className="flex flex-wrap gap-3">
                     <div className="relative flex-1 min-w-[220px]">
-                        <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-500" />
+                        <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
                         <input
                             value={search}
                             onChange={(e) => setSearch(e.target.value)}
                             placeholder="Filter by key name or prefix..."
-                            className="w-full rounded-lg border border-slate-800 bg-slate-900 pl-9 pr-3 py-2 text-sm text-slate-100"
+                            className="w-full rounded-lg border border-slate-300 bg-white pl-9 pr-3 py-2 text-sm text-slate-900 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-100"
                         />
                     </div>
                     <select
                         value={statusFilter}
                         onChange={(e) => setStatusFilter(e.target.value as 'all' | 'active' | 'revoked')}
-                        className="rounded-lg border border-slate-800 bg-slate-900 px-3 py-2 text-sm text-slate-200"
+                        className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200"
                     >
                         <option value="all">All Statuses</option>
                         <option value="active">Active Only</option>
@@ -75,25 +79,31 @@ export default function APIKeysIndex({
                     </select>
                 </div>
 
-                <div className="rounded-xl border border-slate-800 bg-slate-900/70 divide-y divide-slate-800">
+                <div className={`${cardCls} divide-y divide-slate-200 dark:divide-slate-800`}>
                     {filtered.length === 0 ? (
-                        <p className="p-6 text-sm text-slate-400">No API keys match your filter.</p>
+                        <p className="p-6 text-sm text-slate-500 dark:text-slate-400">No API keys match your filter.</p>
                     ) : (
                         filtered.map((k) => (
                             <div key={k.id} className="flex flex-wrap items-center justify-between gap-3 p-4">
                                 <div>
                                     <p className="font-medium text-sm">
                                         {k.name}{' '}
-                                        <span className={`ml-1 text-xs ${k.revoked_at ? 'text-rose-400' : 'text-emerald-400'}`}>
+                                        <span
+                                            className={`ml-1 text-xs ${
+                                                k.revoked_at
+                                                    ? 'text-rose-600 dark:text-rose-400'
+                                                    : 'text-emerald-600 dark:text-emerald-400'
+                                            }`}
+                                        >
                                             ({k.revoked_at ? 'Revoked' : 'Active'})
                                         </span>
                                     </p>
-                                    <p className="text-xs text-slate-400">
+                                    <p className="text-xs text-slate-500 dark:text-slate-400">
                                         <code>{k.prefix}_••••••••</code>
                                         {k.project && (
                                             <>
                                                 {' · '}
-                                                <Link href={`/projects/${k.project.id}`} className="text-indigo-400 hover:underline">
+                                                <Link href={`/projects/${k.project.id}`} className="text-indigo-600 dark:text-indigo-400 hover:underline">
                                                     {k.project.name}
                                                 </Link>
                                             </>
@@ -109,7 +119,7 @@ export default function APIKeysIndex({
                                                     revoke_old: false,
                                                 })
                                             }
-                                            className="inline-flex items-center gap-1 rounded-lg border border-slate-700 px-2.5 py-1 text-xs text-slate-200 hover:bg-slate-800"
+                                            className="inline-flex items-center gap-1 rounded-lg border border-slate-300 px-2.5 py-1 text-xs text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
                                         >
                                             <RefreshCw className="h-3.5 w-3.5" />
                                             Rotate
@@ -117,7 +127,7 @@ export default function APIKeysIndex({
                                         <button
                                             type="button"
                                             onClick={() => setKeyToRevoke(k)}
-                                            className="rounded-lg border border-rose-500/40 px-2.5 py-1 text-xs text-rose-400 hover:bg-rose-500/10"
+                                            className="rounded-lg border border-rose-300 px-2.5 py-1 text-xs text-rose-600 hover:bg-rose-50 dark:border-rose-500/40 dark:text-rose-400 dark:hover:bg-rose-500/10"
                                         >
                                             Revoke
                                         </button>
@@ -128,26 +138,16 @@ export default function APIKeysIndex({
                     )}
                 </div>
 
-                <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-6 space-y-4">
+                <div className={`${cardCls} p-6 space-y-4`}>
                     <h2 className="text-base font-medium flex items-center gap-2">
-                        <Users className="h-4 w-4 text-indigo-400" />
+                        <Users className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
                         API Consumers / Clients ({clients.length})
                     </h2>
                     <Form action="/clients" method="post" className="grid gap-3 sm:grid-cols-3">
                         {({ processing }) => (
                             <>
-                                <input
-                                    name="name"
-                                    required
-                                    placeholder="Client Name (e.g. Acme Mobile)"
-                                    className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100"
-                                />
-                                <input
-                                    name="contact_email"
-                                    type="email"
-                                    placeholder="contact@client.com"
-                                    className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100"
-                                />
+                                <input name="name" required placeholder="Client Name (e.g. Acme Mobile)" className={inputCls} />
+                                <input name="contact_email" type="email" placeholder="contact@client.com" className={inputCls} />
                                 <button
                                     type="submit"
                                     disabled={processing}
@@ -160,17 +160,17 @@ export default function APIKeysIndex({
                     </Form>
 
                     {clients.length > 0 && (
-                        <div className="divide-y divide-slate-800/60">
+                        <div className="divide-y divide-slate-200 dark:divide-slate-800/60">
                             {clients.map((c) => (
                                 <div key={c.id} className="flex items-center justify-between py-2.5 text-sm">
                                     <div>
                                         <span className="font-medium">{c.name}</span>
-                                        {c.contact_email && <span className="ml-2 text-xs text-slate-400">{c.contact_email}</span>}
+                                        {c.contact_email && <span className="ml-2 text-xs text-slate-500 dark:text-slate-400">{c.contact_email}</span>}
                                     </div>
                                     <button
                                         type="button"
                                         onClick={() => router.delete(`/clients/${c.id}`)}
-                                        className="rounded p-1 text-slate-400 hover:text-rose-400"
+                                        className="rounded p-1 text-slate-500 hover:text-rose-600 dark:text-slate-400 dark:hover:text-rose-400"
                                     >
                                         <Trash2 className="h-4 w-4" />
                                     </button>

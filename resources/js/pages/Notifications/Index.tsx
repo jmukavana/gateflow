@@ -17,6 +17,8 @@ interface Prefs {
     webhook_enabled: boolean;
 }
 
+const cardCls = 'rounded-xl border border-slate-200 bg-white shadow-xs dark:border-slate-800 dark:bg-slate-900/70 dark:shadow-none';
+
 export default function NotificationsIndex({
     logs = [],
     preferences,
@@ -42,7 +44,7 @@ export default function NotificationsIndex({
             <div className="mx-auto max-w-6xl space-y-6">
                 <h1 className="text-2xl font-semibold tracking-tight">Notifications &amp; Alert Preferences</h1>
 
-                <form onSubmit={savePrefs} className="rounded-xl border border-slate-800 bg-slate-900/70 p-6 space-y-4">
+                <form onSubmit={savePrefs} className={`${cardCls} p-6 space-y-4`}>
                     <h2 className="text-base font-medium">Delivery Channels (50% / 80% / 90% / 100% Quota Alerts)</h2>
                     <div className="flex flex-wrap gap-6 text-sm">
                         <label className="inline-flex items-center gap-2 cursor-pointer">
@@ -50,7 +52,7 @@ export default function NotificationsIndex({
                                 type="checkbox"
                                 checked={emailEnabled}
                                 onChange={(e) => setEmailEnabled(e.target.checked)}
-                                className="rounded border-slate-700"
+                                className="rounded border-slate-300 dark:border-slate-700"
                             />
                             <span>Email Alerts</span>
                         </label>
@@ -59,7 +61,7 @@ export default function NotificationsIndex({
                                 type="checkbox"
                                 checked={webhookEnabled}
                                 onChange={(e) => setWebhookEnabled(e.target.checked)}
-                                className="rounded border-slate-700"
+                                className="rounded border-slate-300 dark:border-slate-700"
                             />
                             <span>Webhook Alerts</span>
                         </label>
@@ -72,13 +74,13 @@ export default function NotificationsIndex({
                     </button>
                 </form>
 
-                <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-5 overflow-x-auto">
+                <div className={`${cardCls} p-5 overflow-x-auto`}>
                     <h2 className="text-sm font-medium mb-3">Notification History ({logs.length})</h2>
                     {logs.length === 0 ? (
-                        <p className="text-sm text-slate-400">No notifications sent yet.</p>
+                        <p className="text-sm text-slate-500 dark:text-slate-400">No notifications sent yet.</p>
                     ) : (
                         <table className="w-full text-left text-sm">
-                            <thead className="text-xs uppercase text-slate-400 border-b border-slate-800">
+                            <thead className="text-xs uppercase text-slate-500 dark:text-slate-400 border-b border-slate-200 dark:border-slate-800">
                                 <tr>
                                     <th className="py-2">Channel</th>
                                     <th className="py-2">Event</th>
@@ -86,7 +88,7 @@ export default function NotificationsIndex({
                                     <th className="py-2">Status</th>
                                 </tr>
                             </thead>
-                            <tbody className="divide-y divide-slate-800/60">
+                            <tbody className="divide-y divide-slate-200 dark:divide-slate-800/60">
                                 {logs.map((l) => (
                                     <tr key={l.id}>
                                         <td className="py-2 capitalize">{l.channel}</td>
