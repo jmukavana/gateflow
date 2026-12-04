@@ -13,6 +13,17 @@ type AnalyticsFilter struct {
 	APIKeyID       int64
 	Environment    string
 	Method         string
+	DateFrom       string
+	DateTo         string
+}
+
+type ConsumerStat struct {
+	APIKeyID       int64   `json:"api_key_id"`
+	KeyName        string  `json:"key_name"`
+	KeyPrefix      string  `json:"key_prefix"`
+	TotalRequests  int64   `json:"total_requests"`
+	FailedRequests int64   `json:"failed_requests"`
+	AvgLatencyMS   float64 `json:"avg_latency_ms"`
 }
 
 type AnalyticsSummary struct {
@@ -120,25 +131,59 @@ func QueryRequestsOverTime(ctx context.Context, f AnalyticsFilter) ([]TimeSeries
 		LIMIT 168`, args...)
 }
 
+func QueryTopConsumers(ctx context.Context, f AnalyticsFilter, limit int) ([]ConsumerStat, error) {
+	if limit <= 0 {
+		limit = 10
+	}
+	whereSQL, args := buildAnalyticsWherePrefixed(f, "re.")
+	args = append(args, limit)
+	return db.Select[ConsumerStat](ctx, `
+		SELECT
+			re.api_key_id,
+			ak.name AS key_name,
+			ak.prefix AS key_prefix,
+			COUNT(*) AS total_requests,
+			COALESCE(SUM(CASE WHEN re.status_code >= 400 THEN 1 ELSE 0 END), 0) AS failed_requests,
+			COALESCE(AVG(re.latency_ms)::float8, 0) AS avg_latency_ms
+		FROM request_events re
+		JOIN api_keys ak ON ak.id = re.api_key_id
+		WHERE `+whereSQL+`
+		GROUP BY re.api_key_id, ak.name, ak.prefix
+		ORDER BY total_requests DESC
+		LIMIT ?`, args...)
+}
+
 func buildAnalyticsWhere(f AnalyticsFilter) (string, []any) {
-	clauses := []string{"organization_id = ?"}
+	return buildAnalyticsWherePrefixed(f, "")
+}
+
+func buildAnalyticsWherePrefixed(f AnalyticsFilter, prefix string) (string, []any) {
+	clauses := []string{prefix + "organization_id = ?"}
 	args := []any{f.OrganizationID}
 
 	if f.ProjectID > 0 {
-		clauses = append(clauses, "project_id = ?")
+		clauses = append(clauses, prefix+"project_id = ?")
 		args = append(args, f.ProjectID)
 	}
 	if f.APIKeyID > 0 {
-		clauses = append(clauses, "api_key_id = ?")
+		clauses = append(clauses, prefix+"api_key_id = ?")
 		args = append(args, f.APIKeyID)
 	}
 	if f.Environment != "" {
-		clauses = append(clauses, "environment = ?")
+		clauses = append(clauses, prefix+"environment = ?")
 		args = append(args, f.Environment)
 	}
 	if f.Method != "" {
-		clauses = append(clauses, "method = ?")
+		clauses = append(clauses, prefix+"method = ?")
 		args = append(args, strings.ToUpper(f.Method))
+	}
+	if f.DateFrom != "" {
+		clauses = append(clauses, prefix+"occurred_at >= ?::timestamp")
+		args = append(args, f.DateFrom)
+	}
+	if f.DateTo != "" {
+		clauses = append(clauses, prefix+"occurred_at <= (?::date + INTERVAL '1 day')")
+		args = append(args, f.DateTo)
 	}
 	return strings.Join(clauses, " AND "), args
 }

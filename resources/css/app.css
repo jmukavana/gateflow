@@ -1,5 +1,7 @@
 @import 'tailwindcss';
 
+@custom-variant dark (&:where(.dark, .dark *));
+
 @source '../js';
 
 @source not '../../storage';
@@ -11,4 +13,22 @@
         'Instrument Sans', ui-sans-serif, system-ui, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji',
         'Segoe UI Symbol', 'Noto Color Emoji';
     --font-serif: 'Instrument Serif', ui-serif, Georgia, serif;
+}
+
+:root {
+    color-scheme: light;
+    --gf-chart-grid: #e2e8f0;
+    --gf-chart-axis: #64748b;
+    --gf-tooltip-bg: #ffffff;
+    --gf-tooltip-border: #e2e8f0;
+    --gf-tooltip-text: #0f172a;
+}
+
+.dark {
+    color-scheme: dark;
+    --gf-chart-grid: #1e293b;
+    --gf-chart-axis: #94a3b8;
+    --gf-tooltip-bg: #0f172a;
+    --gf-tooltip-border: #334155;
+    --gf-tooltip-text: #f1f5f9;
 }

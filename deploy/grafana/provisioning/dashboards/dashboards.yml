@@ -1,0 +1,11 @@
+apiVersion: 1
+
+providers:
+  - name: GateFlow
+    orgId: 1
+    folder: GateFlow
+    type: file
+    disableDeletion: false
+    editable: true
+    options:
+      path: /var/lib/grafana/dashboards

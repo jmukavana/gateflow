@@ -60,10 +60,17 @@ func Index(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
+	apiKeys, _ := model.Query[models.APIKey]().
+		Where("organization_id", "=", org.ID).
+		WhereNull("revoked_at").
+		OrderBy("name").
+		Get(r)
+
 	return inertia.Render("RateLimits/Index", inertia.Props{
 		"organization": org,
 		"rules":        rules,
 		"projects":     projects,
+		"apiKeys":      apiKeys,
 	})
 }
 

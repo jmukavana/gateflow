@@ -69,6 +69,7 @@ type Engine struct {
 	Pepper        string
 	AllowLoopback bool
 	Breaker       *CircuitBreaker
+	Keys          *KeyCache
 	Limiter       RateLimiter
 	Quotas        QuotaManager
 	Publisher     UsagePublisher
@@ -117,7 +118,14 @@ func (e *Engine) Handle(r *web.Request) *web.Response {
 		return jsonError(http.StatusUnauthorized, "missing_api_key", "API key is required.", requestID)
 	}
 
-	apiKey, grantedScopes, err := actions.VerifyAPIKey(r, rawKey, e.Pepper)
+	var apiKey *models.APIKey
+	var grantedScopes []string
+	var err error
+	if e.Keys != nil {
+		apiKey, grantedScopes, err = e.Keys.Verify(r, rawKey, e.Pepper)
+	} else {
+		apiKey, grantedScopes, err = actions.VerifyAPIKey(r, rawKey, e.Pepper)
+	}
 	if err != nil {
 		return jsonError(http.StatusUnauthorized, "invalid_api_key", "The provided API key is invalid, expired, or revoked.", requestID)
 	}

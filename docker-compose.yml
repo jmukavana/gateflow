@@ -1,4 +1,67 @@
 services:
+  app:
+    build: .
+    profiles: ["full"]
+    ports:
+      - "127.0.0.1:8000:8000"
+    environment:
+      APP_NAME: GateFlow
+      APP_ENV: local
+      APP_KEY: ${APP_KEY:-base64:9FtoA3uTadwQ0f9xA+w/5qvFUP2jDX2tsdg6IBDZSF4=}
+      APP_URL: http://localhost:8000
+      DATABASE_URL: postgres://postgres@postgres:5432/gateflow
+      REDIS_URL: redis://redis:6379
+      CACHE_STORE: redis
+      QUEUE_CONNECTION: redis
+      OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: http://tempo:4318/v1/traces
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://localhost:8000/up"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  worker:
+    build: .
+    profiles: ["full"]
+    command: ["queue:work"]
+    environment:
+      APP_NAME: GateFlow
+      APP_ENV: local
+      APP_KEY: ${APP_KEY:-base64:9FtoA3uTadwQ0f9xA+w/5qvFUP2jDX2tsdg6IBDZSF4=}
+      DATABASE_URL: postgres://postgres@postgres:5432/gateflow
+      REDIS_URL: redis://redis:6379
+      CACHE_STORE: redis
+      QUEUE_CONNECTION: redis
+      OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: http://tempo:4318/v1/traces
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  scheduler:
+    build: .
+    profiles: ["full"]
+    command: ["schedule:work"]
+    environment:
+      APP_NAME: GateFlow
+      APP_ENV: local
+      APP_KEY: ${APP_KEY:-base64:9FtoA3uTadwQ0f9xA+w/5qvFUP2jDX2tsdg6IBDZSF4=}
+      DATABASE_URL: postgres://postgres@postgres:5432/gateflow
+      REDIS_URL: redis://redis:6379
+      CACHE_STORE: redis
+      QUEUE_CONNECTION: redis
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
   postgres:
     image: postgres:17-alpine
     environment:
@@ -53,6 +116,7 @@ services:
     image: prom/prometheus:v3.1.0
     volumes:
       - ./deploy/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./deploy/prometheus/alerts.yml:/etc/prometheus/alerts.yml:ro
       - prometheus_data:/prometheus
     ports:
       - "127.0.0.1:9090:9090"
@@ -68,6 +132,8 @@ services:
       - "127.0.0.1:3000:3000"
     volumes:
       - grafana_data:/var/lib/grafana
+      - ./deploy/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./deploy/grafana/gateflow-dashboard.json:/var/lib/grafana/dashboards/gateflow-dashboard.json:ro
     depends_on:
       - prometheus
       - tempo

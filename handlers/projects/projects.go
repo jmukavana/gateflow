@@ -128,12 +128,28 @@ func Show(r *web.Request) *web.Response {
 
 	_ = actions.EnsureDefaultPlans(r)
 	plans, _ := model.Query[models.Plan]().OrderBy("id").Get(r)
+	rateLimits, _ := model.Query[models.RateLimitRule]().
+		Where("organization_id", "=", project.OrganizationID).
+		Where("project_id", "=", project.ID).
+		OrderByDesc("priority").
+		Get(r)
+	summary, _ := actions.QueryAnalyticsSummary(r, actions.AnalyticsFilter{
+		OrganizationID: project.OrganizationID,
+		ProjectID:      project.ID,
+	})
+	topEndpoints, _ := actions.QueryTopEndpoints(r, actions.AnalyticsFilter{
+		OrganizationID: project.OrganizationID,
+		ProjectID:      project.ID,
+	}, 5)
 
 	return inertia.Render("Projects/Show", inertia.Props{
-		"project": project,
-		"routes":  routes,
-		"apiKeys": keys,
-		"plans":   plans,
+		"project":      project,
+		"routes":       routes,
+		"apiKeys":      keys,
+		"plans":        plans,
+		"rateLimits":   rateLimits,
+		"summary":      summary,
+		"topEndpoints": topEndpoints,
 	})
 }
 

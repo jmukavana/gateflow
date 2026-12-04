@@ -1,4 +1,5 @@
-import { Head } from '@inertiajs/react';
+import { Head, router } from '@inertiajs/react';
+import { useState } from 'react';
 import AppLayout from '../../layouts/AppLayout';
 
 interface NotificationLog {
@@ -11,13 +12,68 @@ interface NotificationLog {
     created_at: string;
 }
 
-export default function NotificationsIndex({ logs }: { logs: NotificationLog[] }) {
+interface Prefs {
+    email_enabled: boolean;
+    webhook_enabled: boolean;
+}
+
+export default function NotificationsIndex({
+    logs = [],
+    preferences,
+}: {
+    logs?: NotificationLog[];
+    preferences?: Prefs;
+}) {
+    const [emailEnabled, setEmailEnabled] = useState(preferences?.email_enabled ?? true);
+    const [webhookEnabled, setWebhookEnabled] = useState(preferences?.webhook_enabled ?? true);
+
+    const savePrefs = (e: React.FormEvent) => {
+        e.preventDefault();
+        router.put('/notifications/preferences', {
+            email_enabled: emailEnabled,
+            webhook_enabled: webhookEnabled,
+            thresholds: [50, 80, 90, 100],
+        });
+    };
+
     return (
         <AppLayout>
             <Head title="Notifications — GateFlow" />
-            <div className="space-y-6">
-                <h1 className="text-2xl font-semibold">Notifications</h1>
-                <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-5">
+            <div className="mx-auto max-w-6xl space-y-6">
+                <h1 className="text-2xl font-semibold tracking-tight">Notifications &amp; Alert Preferences</h1>
+
+                <form onSubmit={savePrefs} className="rounded-xl border border-slate-800 bg-slate-900/70 p-6 space-y-4">
+                    <h2 className="text-base font-medium">Delivery Channels (50% / 80% / 90% / 100% Quota Alerts)</h2>
+                    <div className="flex flex-wrap gap-6 text-sm">
+                        <label className="inline-flex items-center gap-2 cursor-pointer">
+                            <input
+                                type="checkbox"
+                                checked={emailEnabled}
+                                onChange={(e) => setEmailEnabled(e.target.checked)}
+                                className="rounded border-slate-700"
+                            />
+                            <span>Email Alerts</span>
+                        </label>
+                        <label className="inline-flex items-center gap-2 cursor-pointer">
+                            <input
+                                type="checkbox"
+                                checked={webhookEnabled}
+                                onChange={(e) => setWebhookEnabled(e.target.checked)}
+                                className="rounded border-slate-700"
+                            />
+                            <span>Webhook Alerts</span>
+                        </label>
+                    </div>
+                    <button
+                        type="submit"
+                        className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-500"
+                    >
+                        Save Preferences
+                    </button>
+                </form>
+
+                <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-5 overflow-x-auto">
+                    <h2 className="text-sm font-medium mb-3">Notification History ({logs.length})</h2>
                     {logs.length === 0 ? (
                         <p className="text-sm text-slate-400">No notifications sent yet.</p>
                     ) : (

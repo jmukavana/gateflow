@@ -4,6 +4,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -119,7 +120,13 @@ func TestQuotaThresholdTriggersEmailAndSignedWebhookOnce(t *testing.T) {
 		OccurredAt:     time.Now().UTC(),
 	}).AssertSucceeded()
 
-	if len(emails.Emails()) != 1 {
-		t.Fatalf("expected exactly 1 email alert, got %d", len(emails.Emails()))
+	thresholdEmails := 0
+	for _, em := range emails.Emails() {
+		if strings.Contains(em.Subject, "80%") {
+			thresholdEmails++
+		}
+	}
+	if thresholdEmails != 1 {
+		t.Fatalf("expected exactly 1 80%% threshold email alert, got %d", thresholdEmails)
 	}
 }

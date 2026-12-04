@@ -15,6 +15,8 @@ type AnalyticsQuery struct {
 	APIKeyID    int64  `query:"api_key_id"`
 	Environment string `query:"environment"`
 	Method      string `query:"method"`
+	DateFrom    string `query:"date_from"`
+	DateTo      string `query:"date_to"`
 }
 
 func Index(r *web.Request) *web.Response {
@@ -33,6 +35,8 @@ func Index(r *web.Request) *web.Response {
 		APIKeyID:       q.APIKeyID,
 		Environment:    q.Environment,
 		Method:         q.Method,
+		DateFrom:       q.DateFrom,
+		DateTo:         q.DateTo,
 	}
 
 	summary, err := actions.QueryAnalyticsSummary(r, filter)
@@ -40,6 +44,10 @@ func Index(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 	endpoints, err := actions.QueryTopEndpoints(r, filter, 10)
+	if err != nil {
+		return web.Fail(err)
+	}
+	consumers, err := actions.QueryTopConsumers(r, filter, 10)
 	if err != nil {
 		return web.Fail(err)
 	}
@@ -53,14 +61,17 @@ func Index(r *web.Request) *web.Response {
 	}
 
 	projects, _ := model.Query[models.Project]().Where("organization_id", "=", org.ID).OrderBy("name").Get(r)
+	apiKeys, _ := model.Query[models.APIKey]().Where("organization_id", "=", org.ID).OrderBy("name").Get(r)
 
 	return inertia.Render("Analytics/Index", inertia.Props{
 		"organization":       org,
 		"summary":            summary,
 		"topEndpoints":       endpoints,
+		"topConsumers":       consumers,
 		"statusDistribution": statuses,
 		"timeSeries":         series,
 		"projects":           projects,
+		"apiKeys":            apiKeys,
 		"filters":            q,
 	})
 }

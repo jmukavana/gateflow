@@ -7,6 +7,7 @@ import (
 	"go.laravel.com/db"
 	"go.laravel.com/db/postgres"
 	"go.laravel.com/inertia"
+	"go.laravel.com/model"
 	"go.laravel.com/web"
 
 	"app/commands"
@@ -64,6 +65,19 @@ func share(r *web.Request) (inertia.Props, error) {
 		if org, member, err := middleware.ResolveActiveOrganization(r); err == nil && org != nil {
 			props["currentOrganization"] = org
 			props["currentRole"] = member.Role
+		}
+		if memberships, err := model.Query[models.OrganizationMember]().
+			Where("user_id", "=", user.ID).
+			With("organization").
+			OrderBy("id").
+			Get(r); err == nil {
+			orgs := make([]models.Organization, 0, len(memberships))
+			for _, m := range memberships {
+				if m.Organization != nil {
+					orgs = append(orgs, *m.Organization)
+				}
+			}
+			props["userOrganizations"] = orgs
 		}
 	}
 	return props, nil

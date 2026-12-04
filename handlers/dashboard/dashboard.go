@@ -22,6 +22,7 @@ func Index(r *web.Request) *web.Response {
 	filter := actions.AnalyticsFilter{OrganizationID: org.ID}
 	summary, _ := actions.QueryAnalyticsSummary(r, filter)
 	endpoints, _ := actions.QueryTopEndpoints(r, filter, 5)
+	consumers, _ := actions.QueryTopConsumers(r, filter, 5)
 	statuses, _ := actions.QueryStatusDistribution(r, filter)
 	series, _ := actions.QueryRequestsOverTime(r, filter)
 
@@ -47,6 +48,7 @@ func Index(r *web.Request) *web.Response {
 		"summary":            summary,
 		"activeKeysCount":    activeKeys,
 		"topEndpoints":       endpoints,
+		"topConsumers":       consumers,
 		"statusDistribution": statuses,
 		"timeSeries":         series,
 		"recentEvents":       recentEvents,

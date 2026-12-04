@@ -13,6 +13,7 @@ import (
 	"app/handlers/apikeyrotations"
 	"app/handlers/apikeys"
 	authhandler "app/handlers/auth"
+	"app/handlers/clients"
 	"app/handlers/dashboard"
 	"app/handlers/invitationaccepts"
 	"app/handlers/invitations"
@@ -91,7 +92,12 @@ func Web(route *routing.Router, cfg *config.Config) {
 
 		route.Get("/quotas", quotas.Index).Name("quotas.index")
 		route.Get("/notifications", notifications.Index).Name("notifications.index")
+		route.Put("/notifications/preferences", notifications.UpdatePreferences).Name("notifications.preferences.update")
 		route.Get("/settings", settings.Index).Name("settings.index")
+		route.Put("/settings/plan", settings.UpdatePlan).Name("settings.plan.update")
+
+		route.Post("/clients", clients.Store).Name("clients.store")
+		route.Delete("/clients/{client}", clients.Destroy).Name("clients.destroy")
 	})
 
 	route.Fallback(func(*web.Request) *web.Response {

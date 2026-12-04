@@ -1,21 +1,24 @@
-interface Props {
-    error: {
-        status: number;
-        message: string;
-    };
+import { Head, Link } from '@inertiajs/react';
+
+interface ErrorProps {
+    status: number;
+    message?: string;
 }
 
-export default function Error({ error }: Props) {
+export default function ErrorPage({ status, message }: ErrorProps) {
     return (
-        <>
-            <div className="flex min-h-screen items-center justify-center bg-white px-6 text-[#1b1b18]">
-                <main className="flex items-center gap-4 text-[#706f6c]">
-                    <span className="border-r border-[#1b1b18]/10 pr-4 text-lg font-medium text-[#1b1b18]">
-                        {error.status}
-                    </span>
-                    <p className="text-sm">{error.message}</p>
-                </main>
+        <div className="min-h-screen flex items-center justify-center bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100 px-4">
+            <Head title={`Error ${status} — GateFlow`} />
+            <div className="text-center space-y-3">
+                <p className="text-5xl font-semibold text-indigo-600 dark:text-indigo-400">{status}</p>
+                <p className="text-sm text-slate-600 dark:text-slate-400">{message || 'Something went wrong.'}</p>
+                <Link
+                    href="/dashboard"
+                    className="inline-block rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-500"
+                >
+                    Back to Dashboard
+                </Link>
             </div>
-        </>
+        </div>
     );
 }

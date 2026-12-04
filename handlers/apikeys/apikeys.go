@@ -15,6 +15,7 @@ import (
 	"app/actions"
 	"app/middleware"
 	"app/models"
+	"app/services"
 )
 
 type StoreAPIKey struct {
@@ -60,10 +61,16 @@ func Index(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
+	_ = actions.EnsureDefaultPlans(r)
+	plans, _ := model.Query[models.Plan]().OrderBy("id").Get(r)
+	clients, _ := model.Query[models.APIKeyClient]().Where("organization_id", "=", org.ID).OrderBy("name").Get(r)
+
 	return inertia.Render("APIKeys/Index", inertia.Props{
 		"organization": org,
 		"apiKeys":      keys,
 		"projects":     projects,
+		"plans":        plans,
+		"clients":      clients,
 	})
 }
 
@@ -125,6 +132,8 @@ func Destroy(r *web.Request) *web.Response {
 	if err := actions.RevokeAPIKey(r, &key, user.ID, r.IP()); err != nil {
 		return web.Fail(err)
 	}
+	services.From(r).Gateway.Keys.Invalidate(r, key.Prefix)
 
+	inertia.Flash(r, "toast", "API key revoked immediately.")
 	return web.RedirectRoute("projects.show", "project", project.ID)
 }

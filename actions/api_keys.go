@@ -15,8 +15,10 @@ import (
 	"github.com/google/uuid"
 	"go.laravel.com/date"
 	"go.laravel.com/db"
+	"go.laravel.com/mail"
 	"go.laravel.com/model"
 
+	"app/mails"
 	"app/models"
 )
 
@@ -160,6 +162,9 @@ func CreateAPIKey(ctx context.Context, params CreateAPIKeyParams, pepper string)
 
 		return RecordAuditLog(ctx, &params.OrganizationID, &params.ActorUserID, "api_key.created", "api_key", created.UUID.String(), map[string]any{"name": created.Name, "prefix": created.Prefix}, params.IPAddress)
 	})
+	if err == nil {
+		notifyKeyEvent(ctx, created.OrganizationID, created.ProjectID, &created, "api_key.created")
+	}
 	return created, gen.FullKey, err
 }
 
@@ -215,7 +220,51 @@ func RevokeAPIKey(ctx context.Context, key *models.APIKey, actorUserID int64, ip
 	if err := model.Save(ctx, key); err != nil {
 		return err
 	}
-	return RecordAuditLog(ctx, &key.OrganizationID, &actorUserID, "api_key.revoked", "api_key", key.UUID.String(), map[string]any{"prefix": key.Prefix}, ip)
+	if err := RecordAuditLog(ctx, &key.OrganizationID, &actorUserID, "api_key.revoked", "api_key", key.UUID.String(), map[string]any{"prefix": key.Prefix}, ip); err != nil {
+		return err
+	}
+	notifyKeyEvent(ctx, key.OrganizationID, key.ProjectID, key, "api_key.revoked")
+	return nil
+}
+
+func notifyKeyEvent(ctx context.Context, orgID, projectID int64, key *models.APIKey, eventType string) {
+	org, err := model.Find[models.Organization](ctx, orgID)
+	if err != nil || org.BillingEmail == nil || *org.BillingEmail == "" {
+		return
+	}
+	projName := ""
+	if proj, err := model.Find[models.Project](ctx, projectID); err == nil {
+		projName = proj.Name
+	}
+
+	var m mail.Mailable
+	if eventType == "api_key.created" {
+		m = mails.APIKeyCreated{
+			OrganizationName: org.Name,
+			ProjectName:      projName,
+			KeyName:          key.Name,
+			KeyPrefix:        key.Prefix,
+			Environment:      key.Environment,
+		}
+	} else {
+		m = mails.APIKeyRevoked{
+			OrganizationName: org.Name,
+			ProjectName:      projName,
+			KeyName:          key.Name,
+			KeyPrefix:        key.Prefix,
+		}
+	}
+
+	_ = mail.To(mail.Addr(*org.BillingEmail)).Send(ctx, m)
+	_ = model.Create(ctx, &models.NotificationLog{
+		UUID:           uuid.New(),
+		OrganizationID: org.ID,
+		APIKeyID:       &key.ID,
+		Channel:        "email",
+		EventType:      eventType,
+		Recipient:      *org.BillingEmail,
+		Status:         "sent",
+	})
 }
 
 func VerifyAPIKey(ctx context.Context, rawKey, pepper string) (*models.APIKey, []string, error) {

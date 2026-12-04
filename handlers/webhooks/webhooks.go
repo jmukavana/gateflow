@@ -60,10 +60,16 @@ func Index(r *web.Request) *web.Response {
 			Get(r)
 	}
 
+	projects, _ := model.Query[models.Project]().
+		Where("organization_id", "=", org.ID).
+		OrderBy("name").
+		Get(r)
+
 	return inertia.Render("Webhooks/Index", inertia.Props{
 		"organization": org,
 		"endpoints":    endpoints,
 		"deliveries":   deliveries,
+		"projects":     projects,
 	})
 }
 
