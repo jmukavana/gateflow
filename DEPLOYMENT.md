@@ -1,19 +1,61 @@
 # GateFlow Deployment Guide
 
-## Process Topology
-Run three separate processes from the same `gateflow` binary:
-1. **Web / Gateway Server:** `./gateflow` (HTTP Control Plane + Data Plane)
-2. **Queue Worker:** `./gateflow queue:work` (analytics aggregation, threshold alerts, webhook delivery)
-3. **Scheduler:** `./gateflow schedule:run` (recurring maintenance tasks)
+## 1. Process Topology
 
-## Docker / Linux VPS Deployment
-1. Build production image with `docker build -t gateflow:latest .`.
-2. Provision PostgreSQL 17 and Redis 7 with persistent volumes.
-3. Set required environment variables: `APP_ENV=production`, `APP_KEY`, `DATABASE_URL`, `REDIS_URL`, `GATEWAY_REDIS_FAIL_OPEN=false`, `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT`.
-4. Run migrations before starting traffic: `./gateflow migrate`.
+GateFlow ships as a single compiled Go binary (`/usr/local/bin/gateflow`) with embedded views and built frontend assets (`public/build`). Run three independent processes in production:
 
-## Backup, Migration & Rollback
-- **Backups:** Schedule automated `pg_dump` / WAL archiving for PostgreSQL and AOF snapshots for Redis.
-- **Migrations:** Forward-only via `./gateflow migrate`; test against staging before production rollout.
-- **Secret Rotation:** Rotate `APP_KEY` carefully; API keys and webhook secrets support zero-downtime overlap rotation via the Control Plane.
-- **Graceful Shutdown & Rollback:** Send `SIGTERM` to drain in-flight HTTP requests and queue jobs; roll back by redeploying the previous container image tag.
+1. **Web & Gateway Server:** `gateflow` — serves the Control Plane UI and `/api/gw/*` Data Plane on port `8000` (health check: `GET /up`, metrics: `GET /metrics`).
+2. **Queue Worker:** `gateflow queue:work` — processes `jobs.RecordUsageEvent`, `jobs.DeliverWebhook`, and `jobs.CheckExpiringAPIKeys`.
+3. **Scheduler:** `gateflow schedule:work` — triggers hourly expiring-key alerts and idempotency cleanup.
+
+---
+
+## 2. Required Production Environment Variables
+
+| Variable | Example / Default | Purpose |
+| --- | --- | --- |
+| `APP_ENV` | `production` | Application environment |
+| `APP_DEBUG` | `false` | Disable verbose stack traces |
+| `APP_KEY` | `base64:...` | 32-byte encryption & API key HMAC pepper |
+| `APP_URL` | `https://gateflow.example.com` | External base URL |
+| `DATABASE_URL` | `postgres://user:pass@host:5432/gateflow?sslmode=require` | Primary PostgreSQL 17 connection |
+| `REDIS_URL` | `rediss://user:pass@host:6379` | Redis / Valkey for rate limits, quotas, key cache & queues |
+| `CACHE_STORE` | `redis` | Framework cache driver |
+| `QUEUE_CONNECTION` | `redis` | Background queue driver |
+| `SESSION_DRIVER` | `database` | Encrypted session persistence |
+| `GATEWAY_REDIS_FAIL_OPEN` | `false` | **Fail-closed** when Redis is unreachable |
+| `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` | `http://tempo:4318/v1/traces` | OpenTelemetry OTLP HTTP endpoint |
+| `MAIL_MAILER` / `RESEND_API_KEY` | `resend` | Transactional & threshold alert email delivery |
+
+---
+
+## 3. Deployment Options
+
+### A. Docker Compose (Linux VPS)
+```bash
+# Build and launch app, worker, scheduler, Postgres, Redis, Mailpit, Tempo, Prometheus, Grafana
+docker compose --profile full up -d --build
+
+# Run forward-only database migrations
+docker compose --profile full exec app gateflow migrate --force
+```
+Place Caddy or Nginx in front of port `8000` for TLS termination and HTTP/2.
+
+### B. Cloud Container Platform (ECS / Fly.io / Cloud Run / Kubernetes)
+- Build the multi-stage `Dockerfile` and push to your container registry.
+- Run a one-off release task executing `gateflow migrate --force` before rolling out new replicas.
+- Scale `app` replicas horizontally behind a load balancer (all rate limits, quotas, and key caches are shared in Redis).
+- Run `worker` replicas scaled by Redis queue depth and a single `scheduler` instance.
+
+### C. Laravel Cloud
+When deploying to Laravel Cloud's Go runtime, configure the web service (`gateflow`), a dedicated background worker (`gateflow queue:work`), and scheduled tasks (`gateflow schedule:run` every minute), backed by managed PostgreSQL and Redis/Valkey.
+
+---
+
+## 4. Operations Runbook
+
+- **Database Migrations:** Always forward-only via `gateflow migrate --force`. Test against a staging snapshot first; never edit previously applied migrations.
+- **Backups:** Configure daily automated `pg_dump` + continuous PostgreSQL WAL archiving (PITR) and Redis AOF persistence (`--appendonly yes`). Test restore drills monthly.
+- **Secret Rotation:** Rotate client API keys using zero-downtime overlap rotation (`POST /projects/{id}/api-keys/{key}/rotate` with `revoke_old: false`), and rotate webhook secrets via `POST /webhooks/{id}/rotate`.
+- **Log Retention:** Emit structured JSON logs to `stderr`, ship to centralized logging (Loki/CloudWatch/Datadog), and retain 30–90 days.
+- **Graceful Shutdown & Rollback:** Send `SIGTERM` to drain active HTTP connections and in-flight queue jobs before container stop. To roll back a bad release, redeploy the previous immutable container image tag (keeping additive forward-only schema migrations backward-compatible).
