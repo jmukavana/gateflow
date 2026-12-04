@@ -7,11 +7,63 @@ import (
 
 	"go.laravel.com/auth"
 	"go.laravel.com/config"
+	"go.laravel.com/inertia"
 	"go.laravel.com/model"
 	"go.laravel.com/web"
 
+	"app/middleware"
 	"app/models"
 )
+
+func Guide(r *web.Request) *web.Response {
+	org, _, err := middleware.ResolveActiveOrganization(r)
+	if err != nil {
+		return web.Fail(err)
+	}
+	if org == nil {
+		return web.RedirectRoute("organizations.index")
+	}
+
+	projects, _ := model.Query[models.Project]().
+		Where("organization_id", "=", org.ID).
+		OrderBy("name").
+		Get(r)
+
+	appURL := strings.TrimRight(config.From(r).App.URL, "/")
+
+	return inertia.Render("Docs/Index", inertia.Props{
+		"organization": org,
+		"projects":     projects,
+		"appUrl":       appURL,
+	})
+}
+
+func Page(r *web.Request) *web.Response {
+	project, err := model.FromRoute[models.Project](r, "project")
+	if err != nil {
+		return web.Fail(err)
+	}
+	if err := auth.Authorize(r, models.ViewProject(r, &project)); err != nil {
+		return web.Fail(err)
+	}
+
+	routes, err := model.Query[models.UpstreamRoute]().
+		Where("project_id", "=", project.ID).
+		Where("is_enabled", "=", true).
+		OrderBy("id").
+		Get(r)
+	if err != nil {
+		return web.Fail(err)
+	}
+
+	baseURL := strings.TrimRight(config.From(r).App.URL, "/") + "/api/gw/" + project.Slug
+
+	return inertia.Render("Docs/Project", inertia.Props{
+		"project": project,
+		"routes":  routes,
+		"baseUrl": baseURL,
+	})
+}
 
 func Show(r *web.Request) *web.Response {
 	project, err := model.FromRoute[models.Project](r, "project")

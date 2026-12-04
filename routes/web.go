@@ -65,6 +65,7 @@ func Web(route *routing.Router, cfg *config.Config) {
 		route.Get("/projects", projects.Index).Name("projects.index")
 		route.Post("/projects", projects.Store).Name("projects.store")
 		route.Get("/projects/{project}", projects.Show).Name("projects.show")
+		route.Get("/projects/{project}/docs", apidocs.Page).Name("projects.docs")
 		route.Get("/projects/{project}/openapi.json", apidocs.Show).Name("projects.openapi")
 		route.Put("/projects/{project}", projects.Update).Name("projects.update")
 		route.Delete("/projects/{project}", projects.Destroy).Name("projects.destroy")
@@ -93,6 +94,7 @@ func Web(route *routing.Router, cfg *config.Config) {
 		route.Get("/quotas", quotas.Index).Name("quotas.index")
 		route.Get("/notifications", notifications.Index).Name("notifications.index")
 		route.Put("/notifications/preferences", notifications.UpdatePreferences).Name("notifications.preferences.update")
+		route.Get("/docs", apidocs.Guide).Name("docs.index")
 		route.Get("/settings", settings.Index).Name("settings.index")
 		route.Put("/settings/plan", settings.UpdatePlan).Name("settings.plan.update")
 

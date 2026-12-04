@@ -140,6 +140,12 @@ func TestKeyCacheInvalidationClientsPlanOpenAPIAndMetrics(t *testing.T) {
 		t.Fatalf("unexpected openapi response: %s", string(specResp.Body))
 	}
 
+	// Verify in-app platform docs & project-specific API docs (and cross-tenant 404)
+	client.ActingAs(&owner).Get("/docs").AssertOK().AssertInertia("Docs/Index")
+	client.ActingAs(&owner).Get(fmt.Sprintf("/projects/%d/docs", project.ID)).AssertOK().AssertInertia("Docs/Project")
+	outsider := client.Create(factories.User)
+	client.ActingAs(&outsider).Get(fmt.Sprintf("/projects/%d/docs", project.ID)).AssertNotFound()
+
 	// Verify KeyCache populates Redis and invalidates immediately on revocation
 	key, rawKey, _ := actions.CreateAPIKey(client.Context(), actions.CreateAPIKeyParams{
 		OrganizationID: org.ID,

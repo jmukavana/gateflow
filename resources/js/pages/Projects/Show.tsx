@@ -1,5 +1,5 @@
 import { Form, Head, Link, router, useForm, usePage } from '@inertiajs/react';
-import { ExternalLink, KeyRound, Plus, RefreshCw, Trash2 } from 'lucide-react';
+import { BookOpen, ExternalLink, KeyRound, Plus, RefreshCw, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import ConfirmDialog from '../../components/ConfirmDialog';
 import CopyButton from '../../components/CopyButton';
@@ -179,15 +179,24 @@ export default function ProjectsShow({
                             <CopyButton text={gatewayBase} label="Copy Base Path" />
                         </div>
                     </div>
-                    <a
-                        href={`/projects/${project.id}/openapi.json`}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
-                    >
-                        <ExternalLink className="h-3.5 w-3.5" />
-                        OpenAPI 3.0 Spec
-                    </a>
+                    <div className="flex items-center gap-2">
+                        <Link
+                            href={`/projects/${project.id}/docs`}
+                            className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-indigo-500"
+                        >
+                            <BookOpen className="h-3.5 w-3.5" />
+                            API Docs
+                        </Link>
+                        <a
+                            href={`/projects/${project.id}/openapi.json`}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
+                        >
+                            <ExternalLink className="h-3.5 w-3.5" />
+                            OpenAPI 3.0 JSON
+                        </a>
+                    </div>
                 </div>
 
                 {createdKey && (

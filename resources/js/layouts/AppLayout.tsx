@@ -2,6 +2,7 @@ import { Form, Link, router, usePage } from '@inertiajs/react';
 import {
     Activity,
     Bell,
+    BookOpen,
     Building2,
     CheckCircle2,
     FolderKanban,
@@ -61,6 +62,7 @@ export default function AppLayout({ children }: { children: ReactNode }) {
         { label: 'Webhooks', href: '/webhooks', icon: Webhook },
         { label: 'Notifications', href: '/notifications', icon: Bell },
         ...(orgId ? [{ label: 'Team Members', href: `/organizations/${orgId}/members`, icon: Users }] : []),
+        { label: 'Documentation', href: '/docs', icon: BookOpen },
         { label: 'Settings', href: '/settings', icon: Settings },
     ];
 
