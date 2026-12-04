@@ -1,0 +1,13 @@
+apiVersion: v2
+name: gateflow
+description: Enterprise Multi-Tenant API Gateway & Rate-Limiting SaaS (Control Plane, Stateless Data Plane, Queue Workers)
+type: application
+version: 1.0.0
+appVersion: "1.0.0"
+keywords:
+  - api-gateway
+  - rate-limiting
+  - multi-tenant
+  - golang
+  - prometheus
+  - opentelemetry

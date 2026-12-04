@@ -99,6 +99,7 @@ type UsagePublisher interface {
 
 type Engine struct {
 	Pepper        string
+	LegacyPeppers []string
 	AllowLoopback bool
 	Breaker       *CircuitBreaker
 	Keys          *KeyCache
@@ -219,13 +220,19 @@ func (e *Engine) Handle(r *web.Request) *web.Response {
 	var grantedScopes []string
 	var err error
 	if e.Keys != nil {
-		apiKey, grantedScopes, err = e.Keys.Verify(authCtx, rawKey, e.Pepper)
+		apiKey, grantedScopes, err = e.Keys.Verify(authCtx, rawKey, e.Pepper, e.LegacyPeppers...)
 	} else {
-		apiKey, grantedScopes, err = actions.VerifyAPIKey(authCtx, rawKey, e.Pepper)
+		apiKey, grantedScopes, err = actions.VerifyAPIKey(authCtx, rawKey, e.Pepper, e.LegacyPeppers...)
 	}
 	authSpan.End()
 	if err != nil {
 		return attachTrace(jsonError(http.StatusUnauthorized, "invalid_api_key", "The provided API key is invalid, expired, or revoked.", requestID))
+	}
+
+	// 1b. Enforce per-key IP/CIDR allowlist if configured
+	if !actions.IsIPAllowed(apiKey.AllowedCIDRs, r.IP()) {
+		metrics.Default.RecordRequest(http.StatusForbidden, time.Since(start).Milliseconds())
+		return attachTrace(jsonError(http.StatusForbidden, "ip_not_allowed", "Client IP address is not authorized for this API key.", requestID))
 	}
 
 	// 2. Resolve project + routes + rules from L1/L2 ConfigCache (zero Postgres on hit)
@@ -278,21 +285,24 @@ func (e *Engine) Handle(r *web.Request) *web.Response {
 		}
 		rlSpan.End()
 		if err != nil {
-			return attachTrace(jsonError(http.StatusServiceUnavailable, "rate_limiter_unavailable", "Rate limiter unavailable.", requestID))
-		}
-		rlHeaders = buildRateLimitHeaders(dec)
-		if !dec.Allowed {
-			metrics.Default.RateLimitRejections.Add(1)
-			metrics.Default.RecordRequest(http.StatusTooManyRequests, time.Since(start).Milliseconds())
-			resp := jsonError(http.StatusTooManyRequests, "rate_limit_exceeded", "Rate limit exceeded.", requestID)
-			for k, v := range rlHeaders {
-				resp = resp.WithHeader(k, v)
+			if !project.FailOpenOnRedisError {
+				return attachTrace(jsonError(http.StatusServiceUnavailable, "rate_limiter_unavailable", "Rate limiter unavailable.", requestID))
 			}
-			if dec.RetryAfter > 0 {
-				resp = resp.WithHeader("Retry-After", strconv.Itoa(dec.RetryAfter))
+		} else {
+			rlHeaders = buildRateLimitHeaders(dec)
+			if !dec.Allowed {
+				metrics.Default.RateLimitRejections.Add(1)
+				metrics.Default.RecordRequest(http.StatusTooManyRequests, time.Since(start).Milliseconds())
+				resp := jsonError(http.StatusTooManyRequests, "rate_limit_exceeded", "Rate limit exceeded.", requestID)
+				for k, v := range rlHeaders {
+					resp = resp.WithHeader(k, v)
+				}
+				if dec.RetryAfter > 0 {
+					resp = resp.WithHeader("Retry-After", strconv.Itoa(dec.RetryAfter))
+				}
+				e.publishEvent(r, requestID, apiKey, &project, matched, http.StatusTooManyRequests, 0, start, 0, "rate_limit")
+				return attachTrace(resp)
 			}
-			e.publishEvent(r, requestID, apiKey, &project, matched, http.StatusTooManyRequests, 0, start, 0, "rate_limit")
-			return attachTrace(resp)
 		}
 	}
 
@@ -303,9 +313,10 @@ func (e *Engine) Handle(r *web.Request) *web.Response {
 		relFn, allowed, maxConc, err := e.Concurrency.Acquire(concCtx, apiKey, &project, requestID)
 		concSpan.End()
 		if err != nil {
-			return attachTrace(jsonError(http.StatusServiceUnavailable, "concurrency_unavailable", "Concurrency limiter unavailable.", requestID))
-		}
-		if !allowed {
+			if !project.FailOpenOnRedisError {
+				return attachTrace(jsonError(http.StatusServiceUnavailable, "concurrency_unavailable", "Concurrency limiter unavailable.", requestID))
+			}
+		} else if !allowed {
 			metrics.Default.ConcurrencyRejections.Add(1)
 			metrics.Default.RecordRequest(http.StatusTooManyRequests, time.Since(start).Milliseconds())
 			resp := jsonError(http.StatusTooManyRequests, "concurrency_limit_exceeded", fmt.Sprintf("Maximum concurrent requests (%d) exceeded.", maxConc), requestID).
@@ -315,10 +326,11 @@ func (e *Engine) Handle(r *web.Request) *web.Response {
 			}
 			e.publishEvent(r, requestID, apiKey, &project, matched, http.StatusTooManyRequests, 0, start, 0, "concurrency_limit")
 			return attachTrace(resp)
-		}
-		releaseConcurrency = relFn
-		if releaseConcurrency != nil {
-			defer releaseConcurrency()
+		} else {
+			releaseConcurrency = relFn
+			if releaseConcurrency != nil {
+				defer releaseConcurrency()
+			}
 		}
 	}
 
@@ -338,18 +350,21 @@ func (e *Engine) Handle(r *web.Request) *web.Response {
 		_, allowed, err := e.Quotas.Reserve(qCtx, apiKey, &project)
 		qSpan.End()
 		if err != nil {
-			return attachTrace(jsonError(http.StatusServiceUnavailable, "quota_unavailable", "Quota service unavailable.", requestID))
-		}
-		if !allowed {
+			if !project.FailOpenOnRedisError {
+				return attachTrace(jsonError(http.StatusServiceUnavailable, "quota_unavailable", "Quota service unavailable.", requestID))
+			}
+		} else if !allowed {
 			metrics.Default.QuotaRejections.Add(1)
 			metrics.Default.RecordRequest(http.StatusTooManyRequests, time.Since(start).Milliseconds())
 			e.publishEvent(r, requestID, apiKey, &project, matched, http.StatusTooManyRequests, 0, start, 0, "quota_exceeded")
 			return attachTrace(jsonError(http.StatusTooManyRequests, "quota_exceeded", "Monthly request quota exhausted.", requestID))
+		} else {
+			quotaReserved = true
 		}
-		quotaReserved = true
 	}
 
-	targetURL, err := buildUpstreamURL(project.UpstreamBaseURL, matched.UpstreamPath, r.URL.RawQuery)
+	selectedBaseURL := SelectUpstreamBaseURL(&project, snap.Upstreams, e.Breaker)
+	targetURL, err := buildUpstreamURL(selectedBaseURL, matched.UpstreamPath, r.URL.RawQuery)
 	if err != nil {
 		releaseQuota()
 		return attachTrace(jsonError(http.StatusBadGateway, "invalid_upstream", "Invalid upstream destination.", requestID))

@@ -1,0 +1,40 @@
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: {{ .Release.Name }}-dataplane
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: {{ .Release.Name }}-dataplane
+  minReplicas: {{ .Values.dataplane.minReplicas }}
+  maxReplicas: {{ .Values.dataplane.maxReplicas }}
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: {{ .Values.dataplane.targetCPUUtilizationPercentage }}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ .Release.Name }}-dataplane
+spec:
+  minAvailable: {{ .Values.dataplane.minAvailable }}
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: gateflow
+      app.kubernetes.io/component: dataplane
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ .Release.Name }}-controlplane
+spec:
+  minAvailable: {{ .Values.controlplane.minAvailable }}
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: gateflow
+      app.kubernetes.io/component: controlplane

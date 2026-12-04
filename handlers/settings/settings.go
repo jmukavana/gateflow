@@ -1,7 +1,10 @@
 package settings
 
 import (
+	"encoding/json"
+	"io"
 	"net/http"
+	"strconv"
 
 	"go.laravel.com/inertia"
 	"go.laravel.com/model"
@@ -84,4 +87,42 @@ func UpdatePlan(r *web.Request) *web.Response {
 	_ = actions.RecordAuditLog(r, &org.ID, &user.ID, "subscription.plan_updated", "subscription", plan.Slug, map[string]any{"plan": plan.Name}, r.IP())
 	inertia.Flash(r, "toast", "Subscription plan updated to "+plan.Name+".")
 	return web.RedirectRoute("settings.index")
+}
+
+// ExportAuditLogs streams the organization's hash-chained audit logs as NDJSON for SIEM ingestion
+// alongside cryptographic chain integrity headers.
+func ExportAuditLogs(r *web.Request) *web.Response {
+	org, member, err := middleware.ResolveActiveOrganization(r)
+	if err != nil {
+		return web.Fail(err)
+	}
+	if org == nil || member == nil || models.RoleRank(member.Role) < models.RoleRank(models.RoleAdmin) {
+		return web.Abort(http.StatusForbidden)
+	}
+
+	report, err := actions.VerifyAuditLogChain(r, org.ID)
+	if err != nil {
+		return web.Fail(err)
+	}
+
+	logs, err := model.Query[models.AuditLog]().
+		Where("organization_id", "=", org.ID).
+		OrderBy("id").
+		Get(r)
+	if err != nil {
+		return web.Fail(err)
+	}
+
+	return web.Stream(func(w io.Writer) error {
+		enc := json.NewEncoder(w)
+		for _, entry := range logs {
+			if err := enc.Encode(entry); err != nil {
+				return err
+			}
+		}
+		return nil
+	}).WithHeader("Content-Type", "application/x-ndjson; charset=utf-8").
+		WithHeader("Content-Disposition", `attachment; filename="gateflow-audit-logs.ndjson"`).
+		WithHeader("X-Audit-Chain-Valid", strconv.FormatBool(report.Valid)).
+		WithHeader("X-Audit-Chain-Count", strconv.Itoa(report.Checked))
 }

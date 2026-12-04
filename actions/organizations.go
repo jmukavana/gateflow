@@ -124,6 +124,36 @@ func AcceptInvitation(ctx context.Context, user *models.User, rawToken, ip strin
 	return org, err
 }
 
+const auditGenesisHash = "genesis"
+
+type AuditChainReport struct {
+	Valid       bool  `json:"valid"`
+	Checked     int   `json:"checked"`
+	BrokenLogID int64 `json:"broken_log_id,omitempty"`
+}
+
+// ComputeAuditEntryHash computes the deterministic SHA-256 hash linking an audit log entry
+// to the previous entry in its organization's tamper-evident hash chain.
+func ComputeAuditEntryHash(prevHash string, orgID, userID *int64, action, resourceType, resourceID string, meta, ip *string) string {
+	var o, u int64
+	if orgID != nil {
+		o = *orgID
+	}
+	if userID != nil {
+		u = *userID
+	}
+	var m, addr string
+	if meta != nil {
+		m = *meta
+	}
+	if ip != nil {
+		addr = *ip
+	}
+	payload := fmt.Sprintf("%s|%d|%d|%s|%s|%s|%s|%s", prevHash, o, u, action, resourceType, resourceID, m, addr)
+	sum := sha256.Sum256([]byte(payload))
+	return hex.EncodeToString(sum[:])
+}
+
 func RecordAuditLog(ctx context.Context, orgID, userID *int64, action, resourceType, resourceID string, meta map[string]any, ip string) error {
 	var metaJSON *string
 	if len(meta) > 0 {
@@ -138,6 +168,20 @@ func RecordAuditLog(ctx context.Context, orgID, userID *int64, action, resourceT
 		ipPtr = &ip
 	}
 
+	prevHash := auditGenesisHash
+	if orgID != nil {
+		if latest, err := model.Query[models.AuditLog]().
+			Where("organization_id", "=", *orgID).
+			OrderByDesc("id").
+			First(ctx); err == nil && latest.EntryHash != nil && *latest.EntryHash != "" {
+			prevHash = *latest.EntryHash
+		}
+	}
+
+	entryHash := ComputeAuditEntryHash(prevHash, orgID, userID, action, resourceType, resourceID, metaJSON, ipPtr)
+	prevCopy := prevHash
+	entryCopy := entryHash
+
 	entry := models.AuditLog{
 		UUID:           uuid.New(),
 		OrganizationID: orgID,
@@ -147,8 +191,39 @@ func RecordAuditLog(ctx context.Context, orgID, userID *int64, action, resourceT
 		ResourceID:     resourceID,
 		Metadata:       metaJSON,
 		IPAddress:      ipPtr,
+		PrevHash:       &prevCopy,
+		EntryHash:      &entryCopy,
 	}
 	return model.Create(ctx, &entry)
+}
+
+// VerifyAuditLogChain walks an organization's audit log in ID order and detects
+// any modified, inserted, or deleted entries.
+func VerifyAuditLogChain(ctx context.Context, orgID int64) (AuditChainReport, error) {
+	logs, err := model.Query[models.AuditLog]().
+		Where("organization_id", "=", orgID).
+		OrderBy("id").
+		Get(ctx)
+	if err != nil {
+		return AuditChainReport{}, err
+	}
+
+	expectedPrev := auditGenesisHash
+	for _, entry := range logs {
+		// Legacy entries created before hash chaining are skipped cleanly.
+		if entry.EntryHash == nil || *entry.EntryHash == "" {
+			continue
+		}
+		if entry.PrevHash == nil || *entry.PrevHash != expectedPrev {
+			return AuditChainReport{Valid: false, Checked: len(logs), BrokenLogID: entry.ID}, nil
+		}
+		computed := ComputeAuditEntryHash(expectedPrev, entry.OrganizationID, entry.UserID, entry.Action, entry.ResourceType, entry.ResourceID, entry.Metadata, entry.IPAddress)
+		if computed != *entry.EntryHash {
+			return AuditChainReport{Valid: false, Checked: len(logs), BrokenLogID: entry.ID}, nil
+		}
+		expectedPrev = computed
+	}
+	return AuditChainReport{Valid: true, Checked: len(logs)}, nil
 }
 
 func HashToken(token string) string {

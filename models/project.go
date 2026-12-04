@@ -18,19 +18,20 @@ const (
 )
 
 type Project struct {
-	ID              int64     `json:"id"`
-	UUID            uuid.UUID `json:"uuid"`
-	OrganizationID  int64     `json:"organization_id"`
-	Name            string    `json:"name"`
-	Slug            string    `json:"slug"`
-	Description     *string   `json:"description"`
-	Environment     string    `json:"environment" db:",default"`
-	UpstreamBaseURL string    `json:"upstream_base_url"`
-	Status          string    `json:"status" db:",default"`
-	TimeoutMS       int       `json:"timeout_ms" db:",default"`
-	MaxRetries      int       `json:"max_retries" db:",default"`
-	CreatedAt       time.Time `json:"created_at"`
-	UpdatedAt       time.Time `json:"updated_at"`
+	ID                   int64     `json:"id"`
+	UUID                 uuid.UUID `json:"uuid"`
+	OrganizationID       int64     `json:"organization_id"`
+	Name                 string    `json:"name"`
+	Slug                 string    `json:"slug"`
+	Description          *string   `json:"description"`
+	Environment          string    `json:"environment" db:",default"`
+	UpstreamBaseURL      string    `json:"upstream_base_url"`
+	Status               string    `json:"status" db:",default"`
+	TimeoutMS            int       `json:"timeout_ms" db:",default"`
+	MaxRetries           int       `json:"max_retries" db:",default"`
+	FailOpenOnRedisError bool      `json:"fail_open_on_redis_error" db:",default"`
+	CreatedAt            time.Time `json:"created_at"`
+	UpdatedAt            time.Time `json:"updated_at"`
 
 	Organization *Organization   `json:"organization,omitzero" model:"belongs_to"`
 	Routes       []UpstreamRoute `json:"routes,omitzero" model:"has_many"`
@@ -44,6 +45,19 @@ type ProjectMember struct {
 	Role      string    `json:"role"`
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
+}
+
+type ProjectUpstream struct {
+	ID              int64     `json:"id"`
+	UUID            uuid.UUID `json:"uuid"`
+	ProjectID       int64     `json:"project_id"`
+	Name            string    `json:"name"`
+	URL             string    `json:"url"`
+	Weight          int       `json:"weight" db:",default"`
+	IsActive        bool      `json:"is_active" db:",default"`
+	HealthCheckPath *string   `json:"health_check_path"`
+	CreatedAt       time.Time `json:"created_at"`
+	UpdatedAt       time.Time `json:"updated_at"`
 }
 
 type UpstreamService struct {

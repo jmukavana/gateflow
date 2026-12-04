@@ -28,6 +28,8 @@ type APIKey struct {
 	Environment    string     `json:"environment" db:",default"`
 	Prefix         string     `json:"prefix"`
 	SecretHash     string     `json:"-"`
+	AllowedCIDRs   *string    `json:"allowed_cidrs"`
+	PepperVersion  int        `json:"pepper_version" db:",default"`
 	MonthlyQuota   *int64     `json:"monthly_quota"`
 	RateLimitRPM   *int       `json:"rate_limit_rpm"`
 	ExpiresAt      *time.Time `json:"expires_at"`

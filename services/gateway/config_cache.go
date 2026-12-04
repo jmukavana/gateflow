@@ -22,10 +22,11 @@ const configInvalidateChannel = "gf:cfg:invalidate"
 // ProjectSnapshot bundles all Control Plane metadata needed to process a gateway
 // request without touching PostgreSQL on the hot path.
 type ProjectSnapshot struct {
-	Project models.Project         `json:"project"`
-	Routes  []models.UpstreamRoute `json:"routes"`
-	Rules   []models.RateLimitRule `json:"rules"`
-	Plans   map[int64]models.Plan  `json:"plans"`
+	Project   models.Project           `json:"project"`
+	Routes    []models.UpstreamRoute   `json:"routes"`
+	Upstreams []models.ProjectUpstream `json:"upstreams"`
+	Rules     []models.RateLimitRule   `json:"rules"`
+	Plans     map[int64]models.Plan    `json:"plans"`
 }
 
 type l1Entry struct {
@@ -283,6 +284,12 @@ func loadProjectSnapshotFromDB(ctx context.Context, orgID int64, slug string) (*
 		return nil, err
 	}
 
+	upstreams, _ := model.Query[models.ProjectUpstream]().
+		Where("project_id", "=", project.ID).
+		Where("is_active", "=", true).
+		OrderBy("id").
+		Get(ctx)
+
 	rules, err := model.Query[models.RateLimitRule]().
 		Where("organization_id", "=", orgID).
 		Where("is_enabled", "=", true).
@@ -300,10 +307,11 @@ func loadProjectSnapshotFromDB(ctx context.Context, orgID int64, slug string) (*
 	}
 
 	return &ProjectSnapshot{
-		Project: project,
-		Routes:  routes,
-		Rules:   rules,
-		Plans:   plans,
+		Project:   project,
+		Routes:    routes,
+		Upstreams: upstreams,
+		Rules:     rules,
+		Plans:     plans,
 	}, nil
 }
 

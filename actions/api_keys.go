@@ -7,8 +7,11 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
+	"net/netip"
 	"strings"
 	"time"
 
@@ -39,6 +42,7 @@ type CreateAPIKeyParams struct {
 	RateLimitRPM   *int
 	ExpiresAt      *time.Time
 	Scopes         []string
+	AllowedCIDRs   []string
 	RotatedFromID  *int64
 	ActorUserID    int64
 	IPAddress      string
@@ -92,6 +96,88 @@ func VerifySecretHash(secret, expectedHash, pepper string) bool {
 	return subtle.ConstantTimeCompare([]byte(computed), []byte(expectedHash)) == 1
 }
 
+// VerifySecretHashWithPeppers verifies a secret against the active pepper first, then
+// falls back to any legacy peppers to support zero-downtime key-pepper rotation.
+func VerifySecretHashWithPeppers(secret, expectedHash, primaryPepper string, legacyPeppers []string) bool {
+	if VerifySecretHash(secret, expectedHash, primaryPepper) {
+		return true
+	}
+	for _, legacy := range legacyPeppers {
+		if legacy == "" {
+			continue
+		}
+		if VerifySecretHash(secret, expectedHash, legacy) {
+			return true
+		}
+	}
+	return false
+}
+
+// NormalizeCIDRs validates and normalizes IP addresses or CIDR ranges (e.g., "203.0.113.5" -> "203.0.113.5/32").
+func NormalizeCIDRs(entries []string) ([]string, error) {
+	seen := make(map[string]struct{}, len(entries))
+	out := make([]string, 0, len(entries))
+	for _, raw := range entries {
+		s := strings.TrimSpace(raw)
+		if s == "" {
+			continue
+		}
+		var prefix netip.Prefix
+		if strings.Contains(s, "/") {
+			p, err := netip.ParsePrefix(s)
+			if err != nil {
+				return nil, fmt.Errorf("invalid CIDR %q: %w", s, err)
+			}
+			prefix = p.Masked()
+		} else {
+			addr, err := netip.ParseAddr(s)
+			if err != nil {
+				return nil, fmt.Errorf("invalid IP address %q: %w", s, err)
+			}
+			addr = addr.Unmap()
+			prefix = netip.PrefixFrom(addr, addr.BitLen())
+		}
+		norm := prefix.String()
+		if _, ok := seen[norm]; !ok {
+			seen[norm] = struct{}{}
+			out = append(out, norm)
+		}
+	}
+	return out, nil
+}
+
+// IsIPAllowed checks whether clientIP matches at least one CIDR in allowedCIDRsJSON.
+// An empty or nil allowlist permits all client IPs.
+func IsIPAllowed(allowedCIDRsJSON *string, clientIP string) bool {
+	if allowedCIDRsJSON == nil || strings.TrimSpace(*allowedCIDRsJSON) == "" {
+		return true
+	}
+	var cidrs []string
+	if err := json.Unmarshal([]byte(*allowedCIDRsJSON), &cidrs); err != nil || len(cidrs) == 0 {
+		return true
+	}
+
+	host := strings.TrimSpace(clientIP)
+	if h, _, err := net.SplitHostPort(host); err == nil {
+		host = h
+	}
+	addr, err := netip.ParseAddr(host)
+	if err != nil {
+		return false
+	}
+	addr = addr.Unmap()
+
+	for _, c := range cidrs {
+		if p, err := netip.ParsePrefix(c); err == nil && p.Contains(addr) {
+			return true
+		}
+		if a, err := netip.ParseAddr(c); err == nil && a.Unmap() == addr {
+			return true
+		}
+	}
+	return false
+}
+
 func HasRequiredScopes(granted []string, required []string) bool {
 	if len(required) == 0 {
 		return true
@@ -131,6 +217,19 @@ func CreateAPIKey(ctx context.Context, params CreateAPIKeyParams, pepper string)
 		if env != "test" {
 			env = "live"
 		}
+		var allowedCIDRsJSON *string
+		if len(params.AllowedCIDRs) > 0 {
+			normCIDRs, err := NormalizeCIDRs(params.AllowedCIDRs)
+			if err != nil {
+				return err
+			}
+			if len(normCIDRs) > 0 {
+				raw, _ := json.Marshal(normCIDRs)
+				s := string(raw)
+				allowedCIDRsJSON = &s
+			}
+		}
+
 		created = models.APIKey{
 			UUID:           uuid.New(),
 			OrganizationID: params.OrganizationID,
@@ -141,6 +240,8 @@ func CreateAPIKey(ctx context.Context, params CreateAPIKeyParams, pepper string)
 			Environment:    env,
 			Prefix:         gen.Prefix,
 			SecretHash:     gen.SecretHash,
+			AllowedCIDRs:   allowedCIDRsJSON,
+			PepperVersion:  1,
 			MonthlyQuota:   params.MonthlyQuota,
 			RateLimitRPM:   params.RateLimitRPM,
 			ExpiresAt:      params.ExpiresAt,
@@ -180,6 +281,11 @@ func RotateAPIKey(ctx context.Context, existing *models.APIKey, revokeOld bool, 
 		scopeNames = append(scopeNames, s.Scope)
 	}
 
+	var existingCIDRs []string
+	if existing.AllowedCIDRs != nil && *existing.AllowedCIDRs != "" {
+		_ = json.Unmarshal([]byte(*existing.AllowedCIDRs), &existingCIDRs)
+	}
+
 	var rotated models.APIKey
 	var fullKey string
 	err = db.Transaction(ctx, func(ctx context.Context) error {
@@ -194,6 +300,7 @@ func RotateAPIKey(ctx context.Context, existing *models.APIKey, revokeOld bool, 
 			RateLimitRPM:   existing.RateLimitRPM,
 			ExpiresAt:      existing.ExpiresAt,
 			Scopes:         scopeNames,
+			AllowedCIDRs:   existingCIDRs,
 			RotatedFromID:  &existing.ID,
 			ActorUserID:    actorUserID,
 			IPAddress:      ip,
@@ -267,7 +374,7 @@ func notifyKeyEvent(ctx context.Context, orgID, projectID int64, key *models.API
 	})
 }
 
-func VerifyAPIKey(ctx context.Context, rawKey, pepper string) (*models.APIKey, []string, error) {
+func VerifyAPIKey(ctx context.Context, rawKey, pepper string, legacyPeppers ...string) (*models.APIKey, []string, error) {
 	prefix, secret, ok := ParseAPIKey(rawKey)
 	if !ok {
 		return nil, nil, ErrInvalidAPIKey
@@ -284,7 +391,7 @@ func VerifyAPIKey(ctx context.Context, rawKey, pepper string) (*models.APIKey, [
 		return nil, nil, err
 	}
 
-	if !VerifySecretHash(secret, key.SecretHash, pepper) {
+	if !VerifySecretHashWithPeppers(secret, key.SecretHash, pepper, legacyPeppers) {
 		return nil, nil, ErrInvalidAPIKey
 	}
 	if key.RevokedAt != nil {

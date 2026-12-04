@@ -5,4 +5,5 @@ var All = []any{
 	DeliverWebhook{},
 	CheckExpiringAPIKeys{},
 	SendUpstreamFailureAlert{},
+	PruneOldAnalytics{},
 }

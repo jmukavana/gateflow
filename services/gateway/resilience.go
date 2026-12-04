@@ -43,6 +43,22 @@ func NewCircuitBreaker(failureThreshold int, cooldown time.Duration) *CircuitBre
 	}
 }
 
+// IsHostHealthy reports whether host is eligible for weighted load balancing without
+// mutating half-open probe state.
+func (cb *CircuitBreaker) IsHostHealthy(host string) bool {
+	cb.mu.Lock()
+	defer cb.mu.Unlock()
+
+	b, ok := cb.breakers[host]
+	if !ok || b.state == cbClosed {
+		return true
+	}
+	if b.state == cbOpen && time.Since(b.openedAt) >= cb.cooldown {
+		return true
+	}
+	return false
+}
+
 func (cb *CircuitBreaker) Allow(host string) bool {
 	cb.mu.Lock()
 	defer cb.mu.Unlock()

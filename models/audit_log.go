@@ -16,5 +16,7 @@ type AuditLog struct {
 	ResourceID     string    `json:"resource_id"`
 	Metadata       *string   `json:"metadata"`
 	IPAddress      *string   `json:"ip_address"`
+	PrevHash       *string   `json:"prev_hash"`
+	EntryHash      *string   `json:"entry_hash"`
 	CreatedAt      time.Time `json:"created_at"`
 }

@@ -26,6 +26,7 @@ type StoreAPIKey struct {
 	RateLimitRPM *int       `json:"rate_limit_rpm"`
 	ExpiresAt    *time.Time `json:"expires_at"`
 	Scopes       []string   `json:"scopes"`
+	AllowedCIDRs []string   `json:"allowed_cidrs"`
 }
 
 func (f *StoreAPIKey) Rules() validation.Rules {
@@ -100,6 +101,7 @@ func Store(r *web.Request) *web.Response {
 		RateLimitRPM:   form.RateLimitRPM,
 		ExpiresAt:      form.ExpiresAt,
 		Scopes:         form.Scopes,
+		AllowedCIDRs:   form.AllowedCIDRs,
 		ActorUserID:    user.ID,
 		IPAddress:      r.IP(),
 	}, pepper)

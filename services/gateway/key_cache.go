@@ -29,7 +29,7 @@ func NewKeyCache(client *redis.Client, ttl time.Duration) *KeyCache {
 	return &KeyCache{Client: client, TTL: ttl}
 }
 
-func (c *KeyCache) Verify(ctx context.Context, rawKey, pepper string) (*models.APIKey, []string, error) {
+func (c *KeyCache) Verify(ctx context.Context, rawKey, pepper string, legacyPeppers ...string) (*models.APIKey, []string, error) {
 	prefix, secret, ok := actions.ParseAPIKey(rawKey)
 	if !ok {
 		return nil, nil, actions.ErrInvalidAPIKey
@@ -41,7 +41,7 @@ func (c *KeyCache) Verify(ctx context.Context, rawKey, pepper string) (*models.A
 			var cached CachedCredential
 			if json.Unmarshal(raw, &cached) == nil && cached.SecretHash != "" {
 				cached.Key.SecretHash = cached.SecretHash
-				if !actions.VerifySecretHash(secret, cached.SecretHash, pepper) {
+				if !actions.VerifySecretHashWithPeppers(secret, cached.SecretHash, pepper, legacyPeppers) {
 					return nil, nil, actions.ErrInvalidAPIKey
 				}
 				if cached.Key.RevokedAt != nil {
@@ -55,7 +55,7 @@ func (c *KeyCache) Verify(ctx context.Context, rawKey, pepper string) (*models.A
 		}
 	}
 
-	key, scopes, err := actions.VerifyAPIKey(ctx, rawKey, pepper)
+	key, scopes, err := actions.VerifyAPIKey(ctx, rawKey, pepper, legacyPeppers...)
 	if err != nil {
 		return nil, nil, err
 	}

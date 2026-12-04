@@ -2,6 +2,7 @@ package services
 
 import (
 	"context"
+	"strings"
 	"time"
 
 	"github.com/redis/go-redis/v9"
@@ -40,6 +41,13 @@ func New(env *config.Env, app *laravel.App) Services {
 	concurrency := ratelimit.NewRedisConcurrencyLimiter(rdb, failOpen, cfgCache)
 
 	engine := gateway.NewEngine(env.String("APP_KEY", ""), false)
+	if rawLegacy := strings.TrimSpace(env.String("GATEWAY_KEY_PEPPERS_LEGACY", "")); rawLegacy != "" {
+		for _, p := range strings.Split(rawLegacy, ",") {
+			if p = strings.TrimSpace(p); p != "" {
+				engine.LegacyPeppers = append(engine.LegacyPeppers, p)
+			}
+		}
+	}
 	engine.Keys = gateway.NewKeyCache(rdb, 60*time.Second)
 	engine.Config = cfgCache
 	engine.Limiter = limiter

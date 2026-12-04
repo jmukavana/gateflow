@@ -23,6 +23,7 @@ import (
 	"app/handlers/organizations"
 	"app/handlers/orgswitches"
 	"app/handlers/projects"
+	"app/handlers/projectupstreams"
 	"app/handlers/quotas"
 	"app/handlers/ratelimits"
 	"app/handlers/settings"
@@ -74,6 +75,9 @@ func Web(route *routing.Router, cfg *config.Config) {
 		route.Put("/projects/{project}/routes/{route}", upstreamroutes.Update).Name("projects.routes.update")
 		route.Delete("/projects/{project}/routes/{route}", upstreamroutes.Destroy).Name("projects.routes.destroy")
 
+		route.Post("/projects/{project}/upstreams", projectupstreams.Store).Name("projects.upstreams.store")
+		route.Delete("/projects/{project}/upstreams/{upstream}", projectupstreams.Destroy).Name("projects.upstreams.destroy")
+
 		route.Get("/api-keys", apikeys.Index).Name("apikeys.index")
 		route.Post("/projects/{project}/api-keys", apikeys.Store).Name("projects.apikeys.store")
 		route.Delete("/projects/{project}/api-keys/{apikey}", apikeys.Destroy).Name("projects.apikeys.destroy")
@@ -97,6 +101,7 @@ func Web(route *routing.Router, cfg *config.Config) {
 		route.Get("/docs", apidocs.Guide).Name("docs.index")
 		route.Get("/settings", settings.Index).Name("settings.index")
 		route.Put("/settings/plan", settings.UpdatePlan).Name("settings.plan.update")
+		route.Get("/settings/audit-logs/export", settings.ExportAuditLogs).Name("settings.audit_logs.export")
 
 		route.Post("/clients", clients.Store).Name("clients.store")
 		route.Delete("/clients/{client}", clients.Destroy).Name("clients.destroy")
