@@ -80,7 +80,9 @@ func (cb *CircuitBreaker) RecordSuccess(host string) {
 	delete(cb.breakers, host)
 }
 
-func (cb *CircuitBreaker) RecordFailure(host string) {
+// RecordFailure records an upstream error and returns true on the exact transition
+// into the open state so callers can emit a single alert without flooding.
+func (cb *CircuitBreaker) RecordFailure(host string) bool {
 	cb.mu.Lock()
 	defer cb.mu.Unlock()
 
@@ -94,14 +96,20 @@ func (cb *CircuitBreaker) RecordFailure(host string) {
 		b.state = cbOpen
 		b.openedAt = time.Now()
 		b.halfOpenTry = false
-		return
+		return true
+	}
+
+	if b.state == cbOpen {
+		return false
 	}
 
 	b.failures++
 	if b.failures >= cb.failureThreshold {
 		b.state = cbOpen
 		b.openedAt = time.Now()
+		return true
 	}
+	return false
 }
 
 func IsIdempotentRequest(method string, headers http.Header) bool {

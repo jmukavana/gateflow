@@ -3,6 +3,8 @@ package jobs
 import (
 	"context"
 	"encoding/json"
+	"sort"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -15,6 +17,22 @@ import (
 	"app/mails"
 	"app/models"
 )
+
+// lastUsedDebounce avoids row-lock contention on api_keys under high RPS by
+// flushing last_used_at at most once per minute per API key per worker process.
+var lastUsedDebounce sync.Map // key: apiKeyID (int64) -> time.Time
+
+const lastUsedUpdateInterval = 60 * time.Second
+
+func shouldUpdateLastUsed(apiKeyID int64, now time.Time) bool {
+	if prev, ok := lastUsedDebounce.Load(apiKeyID); ok {
+		if now.Sub(prev.(time.Time)) < lastUsedUpdateInterval {
+			return false
+		}
+	}
+	lastUsedDebounce.Store(apiKeyID, now)
+	return true
+}
 
 type RecordUsageEvent struct {
 	EventID        uuid.UUID
@@ -34,8 +52,17 @@ type RecordUsageEvent struct {
 	OccurredAt     time.Time
 }
 
+type claimedThreshold struct {
+	Crossed    int
+	UsedCount  int64
+	QuotaLimit int64
+	Period     string
+}
+
 func (j RecordUsageEvent) Handle(ctx context.Context) error {
-	return db.Transaction(ctx, func(ctx context.Context) error {
+	var alert *claimedThreshold
+
+	err := db.Transaction(ctx, func(ctx context.Context) error {
 		res, err := db.Exec(ctx, `
 			INSERT INTO request_events (
 				event_id, request_id, organization_id, project_id, api_key_id, client_id,
@@ -109,35 +136,53 @@ func (j RecordUsageEvent) Handle(ctx context.Context) error {
 			return err
 		}
 
-		if _, err := db.Exec(ctx, `
-			UPDATE api_keys SET last_used_at = ? WHERE id = ?
-		`, j.OccurredAt.UTC(), j.APIKeyID); err != nil {
-			return err
+		if shouldUpdateLastUsed(j.APIKeyID, j.OccurredAt.UTC()) {
+			if _, err := db.Exec(ctx, `
+				UPDATE api_keys SET last_used_at = ? WHERE id = ?
+			`, j.OccurredAt.UTC(), j.APIKeyID); err != nil {
+				return err
+			}
 		}
 
-		return j.checkQuotaThresholds(ctx, period)
+		claimed, err := j.claimQuotaThreshold(ctx, period)
+		if err != nil {
+			return err
+		}
+		alert = claimed
+		return nil
 	})
+	if err != nil {
+		return err
+	}
+
+	// Execute all external I/O (SMTP mail + Redis webhook queue dispatch) strictly
+	// AFTER the PostgreSQL transaction has committed and released all row locks.
+	if alert != nil {
+		j.dispatchQuotaAlerts(ctx, alert)
+	}
+	return nil
 }
 
-func (j RecordUsageEvent) checkQuotaThresholds(ctx context.Context, period string) error {
+func (j RecordUsageEvent) claimQuotaThreshold(ctx context.Context, period string) (*claimedThreshold, error) {
 	mq, err := model.Query[models.MonthlyQuota]().
 		Where("api_key_id", "=", j.APIKeyID).
 		Where("billing_period", "=", period).
 		First(ctx)
 	if err != nil || mq.QuotaLimit <= 0 {
-		return nil
+		return nil, nil
 	}
 
+	thresholds := resolveOrgAlertThresholds(ctx, j.OrganizationID)
 	pct := int((mq.UsedCount * 100) / mq.QuotaLimit)
 	var crossed int
-	for _, t := range []int{100, 90, 80, 50} {
+	for _, t := range thresholds {
 		if pct >= t && mq.LastAlertThreshold < t {
 			crossed = t
 			break
 		}
 	}
 	if crossed == 0 {
-		return nil
+		return nil, nil
 	}
 
 	// Atomically claim the threshold so concurrent workers never send duplicate alerts
@@ -147,30 +192,41 @@ func (j RecordUsageEvent) checkQuotaThresholds(ctx context.Context, period strin
 		WHERE id = ? AND last_alert_threshold < ?
 	`, crossed, mq.ID, crossed)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	n, _ := res.RowsAffected()
 	if n == 0 {
-		return nil
+		return nil, nil
 	}
 
+	return &claimedThreshold{
+		Crossed:    crossed,
+		UsedCount:  mq.UsedCount,
+		QuotaLimit: mq.QuotaLimit,
+		Period:     period,
+	}, nil
+}
+
+func (j RecordUsageEvent) dispatchQuotaAlerts(ctx context.Context, alert *claimedThreshold) {
 	org, err := model.Find[models.Organization](ctx, j.OrganizationID)
 	if err != nil {
-		return nil
+		return
 	}
 	apiKey, err := model.Find[models.APIKey](ctx, j.APIKeyID)
 	if err != nil {
-		return nil
+		return
 	}
 
-	if org.BillingEmail != nil && *org.BillingEmail != "" {
+	emailEnabled, webhookEnabled := resolveOrgNotificationChannels(ctx, org.ID)
+
+	if emailEnabled && org.BillingEmail != nil && *org.BillingEmail != "" {
 		_ = mail.To(mail.Addr(*org.BillingEmail)).Send(ctx, mails.QuotaThresholdReached{
 			OrganizationName: org.Name,
 			APIKeyName:       apiKey.Name,
-			BillingPeriod:    period,
-			ThresholdPercent: crossed,
-			UsedCount:        mq.UsedCount,
-			QuotaLimit:       mq.QuotaLimit,
+			BillingPeriod:    alert.Period,
+			ThresholdPercent: alert.Crossed,
+			UsedCount:        alert.UsedCount,
+			QuotaLimit:       alert.QuotaLimit,
 		})
 		_ = model.Create(ctx, &models.NotificationLog{
 			UUID:             uuid.New(),
@@ -179,10 +235,14 @@ func (j RecordUsageEvent) checkQuotaThresholds(ctx context.Context, period strin
 			Channel:          "email",
 			EventType:        "quota.threshold_reached",
 			Recipient:        *org.BillingEmail,
-			ThresholdPercent: &crossed,
-			BillingPeriod:    &period,
+			ThresholdPercent: &alert.Crossed,
+			BillingPeriod:    &alert.Period,
 			Status:           "sent",
 		})
+	}
+
+	if !webhookEnabled {
+		return
 	}
 
 	endpoints, err := model.Query[models.WebhookEndpoint]().
@@ -190,7 +250,7 @@ func (j RecordUsageEvent) checkQuotaThresholds(ctx context.Context, period strin
 		Where("is_enabled", "=", true).
 		Get(ctx)
 	if err != nil || len(endpoints) == 0 {
-		return nil
+		return
 	}
 
 	payloadBytes, _ := json.Marshal(map[string]any{
@@ -199,15 +259,18 @@ func (j RecordUsageEvent) checkQuotaThresholds(ctx context.Context, period strin
 		"organization_id":   org.UUID.String(),
 		"project_id":        j.ProjectID,
 		"api_key_id":        apiKey.UUID.String(),
-		"billing_period":    period,
-		"threshold_percent": crossed,
-		"used_count":        mq.UsedCount,
-		"quota_limit":       mq.QuotaLimit,
+		"billing_period":    alert.Period,
+		"threshold_percent": alert.Crossed,
+		"used_count":        alert.UsedCount,
+		"quota_limit":       alert.QuotaLimit,
 		"timestamp":         date.Now(ctx).UTC().Format(time.RFC3339),
 	})
 
 	for _, ep := range endpoints {
 		if ep.ProjectID != nil && *ep.ProjectID != j.ProjectID {
+			continue
+		}
+		if !endpointSubscribesTo(ep.Events, "quota.threshold_reached") {
 			continue
 		}
 		del := models.WebhookDelivery{
@@ -222,6 +285,48 @@ func (j RecordUsageEvent) checkQuotaThresholds(ctx context.Context, period strin
 			_, _ = queue.Dispatch(ctx, DeliverWebhook{DeliveryID: del.ID})
 		}
 	}
+}
 
-	return nil
+func resolveOrgAlertThresholds(ctx context.Context, orgID int64) []int {
+	defaults := []int{100, 90, 80, 50}
+	prefs, err := model.Query[models.NotificationPreference]().
+		Where("organization_id", "=", orgID).
+		OrderByDesc("updated_at").
+		Get(ctx)
+	if err != nil || len(prefs) == 0 || prefs[0].Thresholds == nil || *prefs[0].Thresholds == "" {
+		return defaults
+	}
+	var parsed []int
+	if json.Unmarshal([]byte(*prefs[0].Thresholds), &parsed) != nil || len(parsed) == 0 {
+		return defaults
+	}
+	sort.Sort(sort.Reverse(sort.IntSlice(parsed)))
+	return parsed
+}
+
+func resolveOrgNotificationChannels(ctx context.Context, orgID int64) (emailEnabled, webhookEnabled bool) {
+	prefs, err := model.Query[models.NotificationPreference]().
+		Where("organization_id", "=", orgID).
+		OrderByDesc("updated_at").
+		Get(ctx)
+	if err != nil || len(prefs) == 0 {
+		return true, true
+	}
+	return prefs[0].EmailEnabled, prefs[0].WebhookEnabled
+}
+
+func endpointSubscribesTo(eventsJSON *string, eventType string) bool {
+	if eventsJSON == nil || *eventsJSON == "" {
+		return true
+	}
+	var list []string
+	if err := json.Unmarshal([]byte(*eventsJSON), &list); err != nil || len(list) == 0 {
+		return true
+	}
+	for _, ev := range list {
+		if ev == "*" || ev == eventType {
+			return true
+		}
+	}
+	return false
 }

@@ -14,9 +14,10 @@ import (
 )
 
 type Services struct {
-	Redis   *redis.Client
-	Gateway *gateway.Engine
-	Billing billing.Provider
+	Redis        *redis.Client
+	Gateway      *gateway.Engine
+	Billing      billing.Provider
+	MetricsToken string
 }
 
 func New(env *config.Env, app *laravel.App) Services {
@@ -28,16 +29,31 @@ func New(env *config.Env, app *laravel.App) Services {
 	rdb := redis.NewClient(opts)
 
 	failOpen := env.Bool("GATEWAY_REDIS_FAIL_OPEN", false)
+	cfgCache := gateway.NewConfigCache(rdb, 15*time.Second, 60*time.Second)
+
+	limiter := ratelimit.NewRedisLimiter(rdb, failOpen)
+	limiter.Config = cfgCache
+
+	quotas := ratelimit.NewRedisQuotaManager(rdb, failOpen)
+	quotas.Config = cfgCache
+
+	concurrency := ratelimit.NewRedisConcurrencyLimiter(rdb, failOpen, cfgCache)
+
 	engine := gateway.NewEngine(env.String("APP_KEY", ""), false)
 	engine.Keys = gateway.NewKeyCache(rdb, 60*time.Second)
-	engine.Limiter = ratelimit.NewRedisLimiter(rdb, failOpen)
-	engine.Quotas = ratelimit.NewRedisQuotaManager(rdb, failOpen)
+	engine.Config = cfgCache
+	engine.Limiter = limiter
+	engine.Quotas = quotas
+	engine.Concurrency = concurrency
+	engine.Idempotency = gateway.NewIdempotencyStore(rdb)
 	engine.Publisher = queueUsagePublisher{}
+	engine.Alerts = queueAlertPublisher{}
 
 	return Services{
-		Redis:   rdb,
-		Gateway: engine,
-		Billing: billing.ManualProvider{},
+		Redis:        rdb,
+		Gateway:      engine,
+		Billing:      billing.ManualProvider{},
+		MetricsToken: env.String("METRICS_TOKEN", ""),
 	}
 }
 

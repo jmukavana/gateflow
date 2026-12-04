@@ -13,10 +13,31 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"go.laravel.com/config"
 	"go.laravel.com/model"
 
 	"app/models"
+	appcrypto "app/support/crypto"
 )
+
+func webhookEncryptionKey(ctx context.Context) string {
+	if cfg := config.From(ctx); cfg != nil && cfg.App.Key != "" {
+		return cfg.App.Key
+	}
+	return ""
+}
+
+func EncryptWebhookSecret(ctx context.Context, rawSecret string) (string, error) {
+	key := webhookEncryptionKey(ctx)
+	if key == "" {
+		return rawSecret, nil
+	}
+	return appcrypto.Encrypt(rawSecret, key)
+}
+
+func DecryptWebhookSecret(ctx context.Context, stored string) (string, error) {
+	return appcrypto.Decrypt(stored, webhookEncryptionKey(ctx))
+}
 
 func GenerateWebhookSecret() (rawSecret, prefix string, err error) {
 	b := make([]byte, 24)
@@ -79,13 +100,18 @@ func CreateWebhookEndpoint(ctx context.Context, orgID int64, projectID *int64, u
 		eventsJSON = &s
 	}
 
+	encryptedSecret, err := EncryptWebhookSecret(ctx, rawSecret)
+	if err != nil {
+		return models.WebhookEndpoint{}, "", err
+	}
+
 	ep := models.WebhookEndpoint{
 		UUID:            uuid.New(),
 		OrganizationID:  orgID,
 		ProjectID:       projectID,
 		URL:             url,
 		Description:     description,
-		SecretEncrypted: rawSecret,
+		SecretEncrypted: encryptedSecret,
 		SecretPrefix:    prefix,
 		Events:          eventsJSON,
 		IsEnabled:       true,
@@ -102,7 +128,11 @@ func RotateWebhookSecret(ctx context.Context, ep *models.WebhookEndpoint, actorU
 	if err != nil {
 		return "", err
 	}
-	ep.SecretEncrypted = rawSecret
+	encryptedSecret, err := EncryptWebhookSecret(ctx, rawSecret)
+	if err != nil {
+		return "", err
+	}
+	ep.SecretEncrypted = encryptedSecret
 	ep.SecretPrefix = prefix
 	if err := model.Save(ctx, ep); err != nil {
 		return "", err

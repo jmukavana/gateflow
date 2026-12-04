@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"sync"
 	"time"
 
 	"go.laravel.com/date"
@@ -16,6 +17,23 @@ import (
 	"app/models"
 	"app/services/gateway"
 )
+
+var (
+	webhookClientOnce     sync.Once
+	webhookStrictClient   *http.Client
+	webhookLoopbackClient *http.Client
+)
+
+func getWebhookHTTPClient(allowLoopback bool) *http.Client {
+	webhookClientOnce.Do(func() {
+		webhookStrictClient = gateway.NewPooledSafeHTTPClient(false)
+		webhookLoopbackClient = gateway.NewPooledSafeHTTPClient(true)
+	})
+	if allowLoopback {
+		return webhookLoopbackClient
+	}
+	return webhookStrictClient
+}
 
 type DeliverWebhook struct {
 	DeliveryID    int64
@@ -35,11 +53,19 @@ func (j DeliverWebhook) Handle(ctx context.Context) error {
 		return nil
 	}
 
-	now := date.Now(ctx).UTC()
-	sig := actions.SignWebhookPayload(endpoint.SecretEncrypted, now.Unix(), []byte(delivery.Payload))
+	rawSecret, err := actions.DecryptWebhookSecret(ctx, endpoint.SecretEncrypted)
+	if err != nil {
+		return j.recordFailure(ctx, &delivery, 0, "", fmt.Errorf("decrypt webhook secret: %w", err))
+	}
 
-	client := gateway.NewSafeHTTPClient(5*time.Second, j.AllowLoopback)
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint.URL, bytes.NewBufferString(delivery.Payload))
+	now := date.Now(ctx).UTC()
+	sig := actions.SignWebhookPayload(rawSecret, now.Unix(), []byte(delivery.Payload))
+
+	reqCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+
+	client := getWebhookHTTPClient(j.AllowLoopback)
+	req, err := http.NewRequestWithContext(reqCtx, http.MethodPost, endpoint.URL, bytes.NewBufferString(delivery.Payload))
 	if err != nil {
 		return j.recordFailure(ctx, &delivery, 0, "", err)
 	}

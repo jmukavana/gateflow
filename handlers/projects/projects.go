@@ -13,6 +13,7 @@ import (
 	"app/actions"
 	"app/middleware"
 	"app/models"
+	"app/services"
 )
 
 type StoreProject struct {
@@ -182,6 +183,9 @@ func Update(r *web.Request) *web.Response {
 	if err := model.Save(r, &project); err != nil {
 		return web.Fail(err)
 	}
+	if svcs := services.From(r); svcs != nil && svcs.Gateway != nil && svcs.Gateway.Config != nil {
+		svcs.Gateway.Config.InvalidateProject(r, project.OrganizationID, project.Slug)
+	}
 
 	return web.RedirectRoute("projects.show", "project", project.ID)
 }
@@ -197,6 +201,9 @@ func Destroy(r *web.Request) *web.Response {
 
 	if err := model.Delete(r, &project); err != nil {
 		return web.Fail(err)
+	}
+	if svcs := services.From(r); svcs != nil && svcs.Gateway != nil && svcs.Gateway.Config != nil {
+		svcs.Gateway.Config.InvalidateProject(r, project.OrganizationID, project.Slug)
 	}
 
 	return web.RedirectRoute("projects.index")

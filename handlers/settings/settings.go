@@ -76,6 +76,9 @@ func UpdatePlan(r *web.Request) *web.Response {
 	if _, err := services.From(r).Billing.AssignPlan(r, org, &plan); err != nil {
 		return web.Fail(err)
 	}
+	if svcs := services.From(r); svcs != nil && svcs.Gateway != nil && svcs.Gateway.Config != nil {
+		svcs.Gateway.Config.InvalidateOrganization(r, org.ID)
+	}
 
 	user := models.CurrentUser(r)
 	_ = actions.RecordAuditLog(r, &org.ID, &user.ID, "subscription.plan_updated", "subscription", plan.Slug, map[string]any{"plan": plan.Name}, r.IP())

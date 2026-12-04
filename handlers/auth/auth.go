@@ -1,6 +1,13 @@
 package auth
 
 import (
+	"context"
+	"fmt"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+
 	"go.laravel.com/auth"
 	"go.laravel.com/hash"
 	"go.laravel.com/inertia"
@@ -12,6 +19,15 @@ import (
 	"app/actions"
 	"app/middleware"
 	"app/models"
+	"app/services"
+)
+
+const (
+	loginMaxAttempts = 10
+	loginWindow      = 15 * time.Minute
+
+	registerMaxAttempts = 10
+	registerWindow      = 1 * time.Hour
 )
 
 type LoginInput struct {
@@ -53,10 +69,19 @@ func Login(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
+	throttleKey := fmt.Sprintf("gf:auth:login:%s:%s", strings.ToLower(strings.TrimSpace(form.Email)), r.IP())
+	if retryAfter, blocked := isThrottled(r, throttleKey, loginMaxAttempts); blocked {
+		return web.Text("Too many login attempts. Please try again later.").
+			WithStatus(http.StatusTooManyRequests).
+			WithHeader("Retry-After", strconv.Itoa(retryAfter))
+	}
+
 	if err := auth.Attempt(r, form.Email, form.Password, form.Remember); err != nil {
+		recordThrottleHit(r, throttleKey, loginWindow)
 		return web.Fail(err)
 	}
 
+	clearThrottle(r, throttleKey)
 	return web.RedirectRoute("organizations.index")
 }
 
@@ -65,6 +90,13 @@ func ShowRegister(r *web.Request) *web.Response {
 }
 
 func Register(r *web.Request) *web.Response {
+	regKey := fmt.Sprintf("gf:auth:register:%s", r.IP())
+	if retryAfter, blocked := isThrottled(r, regKey, registerMaxAttempts); blocked {
+		return web.Text("Too many registration attempts. Please try again later.").
+			WithStatus(http.StatusTooManyRequests).
+			WithHeader("Retry-After", strconv.Itoa(retryAfter))
+	}
+
 	form, err := r.Validate[RegisterInput]()
 	if err != nil {
 		return web.Fail(err)
@@ -83,6 +115,7 @@ func Register(r *web.Request) *web.Response {
 	if err := model.Create(r, &user); err != nil {
 		return web.Fail(err)
 	}
+	recordThrottleHit(r, regKey, registerWindow)
 
 	if form.OrganizationName != "" {
 		org, err := actions.CreateOrganization(r, &user, form.OrganizationName, &user.Email, r.IP())
@@ -105,4 +138,39 @@ func Logout(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 	return web.RedirectRoute("login")
+}
+
+func isThrottled(ctx context.Context, key string, maxAttempts int64) (int, bool) {
+	svcs := services.From(ctx)
+	if svcs == nil || svcs.Redis == nil {
+		return 0, false
+	}
+	cnt, err := svcs.Redis.Get(ctx, key).Int64()
+	if err != nil || cnt < maxAttempts {
+		return 0, false
+	}
+	ttl, err := svcs.Redis.TTL(ctx, key).Result()
+	if err != nil || ttl < time.Second {
+		return 60, true
+	}
+	return int(ttl.Seconds()), true
+}
+
+func recordThrottleHit(ctx context.Context, key string, window time.Duration) {
+	svcs := services.From(ctx)
+	if svcs == nil || svcs.Redis == nil {
+		return
+	}
+	n, err := svcs.Redis.Incr(ctx, key).Result()
+	if err == nil && n == 1 {
+		_ = svcs.Redis.Expire(ctx, key, window).Err()
+	}
+}
+
+func clearThrottle(ctx context.Context, key string) {
+	svcs := services.From(ctx)
+	if svcs == nil || svcs.Redis == nil {
+		return
+	}
+	_ = svcs.Redis.Del(ctx, key).Err()
 }

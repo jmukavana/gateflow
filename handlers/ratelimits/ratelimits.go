@@ -12,6 +12,7 @@ import (
 
 	"app/middleware"
 	"app/models"
+	"app/services"
 )
 
 type StoreRule struct {
@@ -112,6 +113,9 @@ func Store(r *web.Request) *web.Response {
 	if err := model.Create(r, &rl); err != nil {
 		return web.Fail(err)
 	}
+	if svcs := services.From(r); svcs != nil && svcs.Gateway != nil && svcs.Gateway.Config != nil {
+		svcs.Gateway.Config.InvalidateOrganization(r, org.ID)
+	}
 
 	return web.RedirectRoute("ratelimits.index")
 }
@@ -135,6 +139,9 @@ func Destroy(r *web.Request) *web.Response {
 
 	if err := model.Delete(r, &rl); err != nil {
 		return web.Fail(err)
+	}
+	if svcs := services.From(r); svcs != nil && svcs.Gateway != nil && svcs.Gateway.Config != nil {
+		svcs.Gateway.Config.InvalidateOrganization(r, org.ID)
 	}
 	return web.RedirectRoute("ratelimits.index")
 }

@@ -13,6 +13,7 @@ import (
 	"go.laravel.com/web"
 
 	"app/models"
+	"app/services"
 )
 
 type StoreRoute struct {
@@ -71,6 +72,9 @@ func Store(r *web.Request) *web.Response {
 	if err := model.Create(r, &route); err != nil {
 		return web.Fail(err)
 	}
+	if svcs := services.From(r); svcs != nil && svcs.Gateway != nil && svcs.Gateway.Config != nil {
+		svcs.Gateway.Config.InvalidateProject(r, project.OrganizationID, project.Slug)
+	}
 
 	return web.RedirectRoute("projects.show", "project", project.ID)
 }
@@ -114,6 +118,9 @@ func Update(r *web.Request) *web.Response {
 	if err := model.Save(r, &route); err != nil {
 		return web.Fail(err)
 	}
+	if svcs := services.From(r); svcs != nil && svcs.Gateway != nil && svcs.Gateway.Config != nil {
+		svcs.Gateway.Config.InvalidateProject(r, project.OrganizationID, project.Slug)
+	}
 
 	return web.RedirectRoute("projects.show", "project", project.ID)
 }
@@ -137,6 +144,9 @@ func Destroy(r *web.Request) *web.Response {
 
 	if err := model.Delete(r, &route); err != nil {
 		return web.Fail(err)
+	}
+	if svcs := services.From(r); svcs != nil && svcs.Gateway != nil && svcs.Gateway.Config != nil {
+		svcs.Gateway.Config.InvalidateProject(r, project.OrganizationID, project.Slug)
 	}
 
 	return web.RedirectRoute("projects.show", "project", project.ID)

@@ -30,3 +30,15 @@ func (queueUsagePublisher) Publish(ctx context.Context, ev gateway.UsageEvent) {
 		OccurredAt:     ev.OccurredAt,
 	})
 }
+
+type queueAlertPublisher struct{}
+
+func (queueAlertPublisher) PublishCircuitOpened(ctx context.Context, alert gateway.UpstreamAlert) {
+	_, _ = queue.Dispatch(ctx, jobs.SendUpstreamFailureAlert{
+		OrganizationID: alert.OrganizationID,
+		ProjectID:      alert.ProjectID,
+		ProjectName:    alert.ProjectName,
+		UpstreamHost:   alert.UpstreamHost,
+		ErrorSummary:   alert.ErrorSummary,
+	})
+}

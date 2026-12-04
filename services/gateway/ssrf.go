@@ -48,7 +48,9 @@ func IsBlockedIP(ip netip.Addr) bool {
 	return false
 }
 
-func NewSafeHTTPClient(timeout time.Duration, allowLoopbackForTests bool) *http.Client {
+// NewSafeTransport creates a shared, connection-pooled, HTTP/2-capable http.Transport
+// that blocks SSRF connections to private, loopback, and cloud metadata IP ranges at dial time.
+func NewSafeTransport(allowLoopbackForTests bool) *http.Transport {
 	dialer := &net.Dialer{
 		Timeout:   5 * time.Second,
 		KeepAlive: 30 * time.Second,
@@ -68,17 +70,34 @@ func NewSafeHTTPClient(timeout time.Duration, allowLoopbackForTests bool) *http.
 		},
 	}
 
-	transport := &http.Transport{
+	return &http.Transport{
 		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
 			return dialer.DialContext(ctx, network, addr)
 		},
-		MaxIdleConns:          100,
+		MaxIdleConns:          2048,
+		MaxIdleConnsPerHost:   256,
+		MaxConnsPerHost:       512,
 		IdleConnTimeout:       90 * time.Second,
 		TLSHandshakeTimeout:   5 * time.Second,
-		ResponseHeaderTimeout: timeout,
 		ExpectContinueTimeout: 1 * time.Second,
 		ForceAttemptHTTP2:     true,
 	}
+}
+
+// NewPooledSafeHTTPClient creates a reusable SSRF-hardened *http.Client without a
+// fixed global Timeout so callers can enforce per-request deadlines via context.WithTimeout.
+func NewPooledSafeHTTPClient(allowLoopbackForTests bool) *http.Client {
+	return &http.Client{
+		Transport: NewSafeTransport(allowLoopbackForTests),
+		CheckRedirect: func(req *http.Request, via []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
+}
+
+func NewSafeHTTPClient(timeout time.Duration, allowLoopbackForTests bool) *http.Client {
+	transport := NewSafeTransport(allowLoopbackForTests)
+	transport.ResponseHeaderTimeout = timeout
 
 	return &http.Client{
 		Transport: transport,
