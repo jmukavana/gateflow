@@ -101,6 +101,8 @@ func Web(route *routing.Router, cfg *config.Config) {
 		route.Get("/docs", apidocs.Guide).Name("docs.index")
 		route.Get("/settings", settings.Index).Name("settings.index")
 		route.Put("/settings/plan", settings.UpdatePlan).Name("settings.plan.update")
+		route.Post("/settings/tokens", settings.StoreToken).Name("settings.tokens.store")
+		route.Delete("/settings/tokens/{token}", settings.DestroyToken).Name("settings.tokens.destroy")
 		route.Get("/settings/audit-logs/export", settings.ExportAuditLogs).Name("settings.audit_logs.export")
 
 		route.Post("/clients", clients.Store).Name("clients.store")

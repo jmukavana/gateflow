@@ -1,5 +1,5 @@
 import { Form, Head, Link, router } from '@inertiajs/react';
-import { RefreshCw, Search, Trash2, Users } from 'lucide-react';
+import { RefreshCw, Search, Shield, Trash2, Users } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import ConfirmDialog from '../../components/ConfirmDialog';
 import AppLayout from '../../layouts/AppLayout';
@@ -11,6 +11,7 @@ interface APIKey {
     prefix: string;
     environment: string;
     revoked_at: string | null;
+    allowed_cidrs?: string | null;
     project?: { id: number; name: string };
 }
 
@@ -108,6 +109,12 @@ export default function APIKeysIndex({
                                             </>
                                         )}
                                     </p>
+                                    {k.allowed_cidrs && (
+                                        <span className="mt-1 inline-flex items-center gap-1 rounded bg-indigo-50 px-2 py-0.5 text-[11px] font-mono text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-300">
+                                            <Shield className="h-3 w-3" />
+                                            IP Allowlist: {k.allowed_cidrs}
+                                        </span>
+                                    )}
                                 </div>
                                 {!k.revoked_at && (
                                     <div className="flex items-center gap-2">

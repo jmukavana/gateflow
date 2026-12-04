@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strconv"
 
+	"go.laravel.com/config"
 	"go.laravel.com/inertia"
 	"go.laravel.com/model"
 	"go.laravel.com/validation"
@@ -50,10 +51,18 @@ func Index(r *web.Request) *web.Response {
 		activeSub = &sub
 	}
 
+	auditChain, _ := actions.VerifyAuditLogChain(r, org.ID)
+	mgmtTokens, _ := model.Query[models.OrganizationToken]().
+		Where("organization_id", "=", org.ID).
+		OrderByDesc("id").
+		Get(r)
+
 	return inertia.Render("Settings/Index", inertia.Props{
-		"organization": org,
-		"plans":        plans,
-		"subscription": activeSub,
+		"organization":     org,
+		"plans":            plans,
+		"subscription":     activeSub,
+		"auditChain":       auditChain,
+		"managementTokens": mgmtTokens,
 	})
 }
 
@@ -86,6 +95,66 @@ func UpdatePlan(r *web.Request) *web.Response {
 	user := models.CurrentUser(r)
 	_ = actions.RecordAuditLog(r, &org.ID, &user.ID, "subscription.plan_updated", "subscription", plan.Slug, map[string]any{"plan": plan.Name}, r.IP())
 	inertia.Flash(r, "toast", "Subscription plan updated to "+plan.Name+".")
+	return web.RedirectRoute("settings.index")
+}
+
+type StoreTokenInput struct {
+	Name   string   `json:"name"`
+	Scopes []string `json:"scopes"`
+}
+
+func (f *StoreTokenInput) Rules() validation.Rules {
+	return validation.For(f,
+		rule.Field(&f.Name, rule.Required, rule.Max(255)),
+	)
+}
+
+func StoreToken(r *web.Request) *web.Response {
+	org, member, err := middleware.ResolveActiveOrganization(r)
+	if err != nil {
+		return web.Fail(err)
+	}
+	if org == nil || member == nil || models.RoleRank(member.Role) < models.RoleRank(models.RoleAdmin) {
+		return web.Abort(http.StatusForbidden)
+	}
+
+	form, err := r.Validate[StoreTokenInput]()
+	if err != nil {
+		return web.Fail(err)
+	}
+
+	user := models.CurrentUser(r)
+	_, rawToken, err := actions.CreateOrganizationToken(r, org.ID, user.ID, form.Name, form.Scopes, nil, r.IP(), config.From(r).App.Key)
+	if err != nil {
+		return web.Fail(err)
+	}
+
+	inertia.Flash(r, "created_mgmt_token", rawToken)
+	return web.RedirectRoute("settings.index")
+}
+
+func DestroyToken(r *web.Request) *web.Response {
+	org, member, err := middleware.ResolveActiveOrganization(r)
+	if err != nil {
+		return web.Fail(err)
+	}
+	if org == nil || member == nil || models.RoleRank(member.Role) < models.RoleRank(models.RoleAdmin) {
+		return web.Abort(http.StatusForbidden)
+	}
+
+	tok, err := model.FromRoute[models.OrganizationToken](r, "token")
+	if err != nil {
+		return web.Fail(err)
+	}
+	if tok.OrganizationID != org.ID {
+		return web.Abort(http.StatusNotFound)
+	}
+
+	user := models.CurrentUser(r)
+	if err := actions.RevokeOrganizationToken(r, &tok, user.ID, r.IP()); err != nil {
+		return web.Fail(err)
+	}
+	inertia.Flash(r, "toast", "Management token revoked.")
 	return web.RedirectRoute("settings.index")
 }
 

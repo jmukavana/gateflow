@@ -34,13 +34,14 @@ func (f *StoreProject) Rules() validation.Rules {
 }
 
 type UpdateProject struct {
-	Name            string  `json:"name"`
-	Description     *string `json:"description"`
-	Environment     string  `json:"environment"`
-	UpstreamBaseURL string  `json:"upstream_base_url"`
-	Status          string  `json:"status"`
-	TimeoutMS       int     `json:"timeout_ms"`
-	MaxRetries      int     `json:"max_retries"`
+	Name                 string  `json:"name"`
+	Description          *string `json:"description"`
+	Environment          string  `json:"environment"`
+	UpstreamBaseURL      string  `json:"upstream_base_url"`
+	Status               string  `json:"status"`
+	TimeoutMS            int     `json:"timeout_ms"`
+	MaxRetries           int     `json:"max_retries"`
+	FailOpenOnRedisError *bool   `json:"fail_open_on_redis_error"`
 }
 
 func (f *UpdateProject) Rules() validation.Rules {
@@ -143,9 +144,15 @@ func Show(r *web.Request) *web.Response {
 		ProjectID:      project.ID,
 	}, 5)
 
+	upstreams, _ := model.Query[models.ProjectUpstream]().
+		Where("project_id", "=", project.ID).
+		OrderBy("id").
+		Get(r)
+
 	return inertia.Render("Projects/Show", inertia.Props{
 		"project":      project,
 		"routes":       routes,
+		"upstreams":    upstreams,
 		"apiKeys":      keys,
 		"plans":        plans,
 		"rateLimits":   rateLimits,
@@ -178,6 +185,9 @@ func Update(r *web.Request) *web.Response {
 	}
 	if form.MaxRetries >= 0 {
 		project.MaxRetries = form.MaxRetries
+	}
+	if form.FailOpenOnRedisError != nil {
+		project.FailOpenOnRedisError = *form.FailOpenOnRedisError
 	}
 
 	if err := model.Save(r, &project); err != nil {

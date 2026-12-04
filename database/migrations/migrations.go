@@ -13,4 +13,5 @@ var All = []db.Migration{
 	{Name: "2026_12_03_000005_create_notifications_tables", Run: createNotificationsTables},
 	{Name: "2026_12_03_000006_create_idempotency_keys_table", Run: createIdempotencyKeysTable},
 	{Name: "2026_12_04_000007_add_enterprise_wave3_features", Run: addEnterpriseWave3Features},
+	{Name: "2026_12_04_000008_create_organization_tokens_table", Run: createOrganizationTokensTable},
 }

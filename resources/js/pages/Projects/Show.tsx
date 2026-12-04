@@ -1,5 +1,5 @@
 import { Form, Head, Link, router, useForm, usePage } from '@inertiajs/react';
-import { BookOpen, ExternalLink, KeyRound, Plus, RefreshCw, Trash2 } from 'lucide-react';
+import { BookOpen, ExternalLink, GitBranch, KeyRound, Plus, RefreshCw, Shield, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import ConfirmDialog from '../../components/ConfirmDialog';
 import CopyButton from '../../components/CopyButton';
@@ -15,6 +15,16 @@ interface Project {
     status: string;
     timeout_ms: number;
     max_retries: number;
+    fail_open_on_redis_error?: boolean;
+}
+
+interface ProjectUpstream {
+    id: number;
+    name: string;
+    url: string;
+    weight: number;
+    is_active: boolean;
+    health_check_path: string | null;
 }
 
 interface Route {
@@ -35,6 +45,7 @@ interface APIKey {
     rate_limit_rpm: number | null;
     revoked_at: string | null;
     expires_at: string | null;
+    allowed_cidrs?: string | null;
     scopes?: { scope: string }[];
 }
 
@@ -75,6 +86,7 @@ const inputCls =
 export default function ProjectsShow({
     project,
     routes = [],
+    upstreams = [],
     apiKeys = [],
     plans = [],
     rateLimits = [],
@@ -83,6 +95,7 @@ export default function ProjectsShow({
 }: {
     project: Project;
     routes?: Route[];
+    upstreams?: ProjectUpstream[];
     apiKeys?: APIKey[];
     plans?: Plan[];
     rateLimits?: RateLimitRule[];
@@ -92,7 +105,7 @@ export default function ProjectsShow({
     const { flash } = usePage<{ flash?: Record<string, unknown> }>();
     const createdKey = typeof flash?.created_api_key === 'string' ? flash.created_api_key : null;
 
-    const [tab, setTab] = useState<'overview' | 'routes' | 'keys' | 'ratelimits' | 'usage' | 'settings'>('overview');
+    const [tab, setTab] = useState<'overview' | 'routes' | 'upstreams' | 'keys' | 'ratelimits' | 'usage' | 'settings'>('overview');
     const [confirmDeleteProject, setConfirmDeleteProject] = useState(false);
     const [keyToRevoke, setKeyToRevoke] = useState<APIKey | null>(null);
     const [routeToDelete, setRouteToDelete] = useState<Route | null>(null);
@@ -111,7 +124,31 @@ export default function ProjectsShow({
         monthly_quota: '',
         rate_limit_rpm: '',
         scopesText: 'payments:read',
+        cidrsText: '',
     });
+
+    const upstreamForm = useForm({
+        name: '',
+        url: '',
+        weight: '100',
+        health_check_path: '/healthz',
+    });
+
+    const submitUpstream = (e: React.FormEvent) => {
+        e.preventDefault();
+        router.post(
+            `/projects/${project.id}/upstreams`,
+            {
+                name: upstreamForm.data.name,
+                url: upstreamForm.data.url,
+                weight: Number(upstreamForm.data.weight) || 100,
+                health_check_path: upstreamForm.data.health_check_path || null,
+            },
+            { onSuccess: () => upstreamForm.reset('name', 'url') },
+        );
+    };
+
+    const totalUpstreamWeight = upstreams.reduce((sum, u) => sum + (u.is_active ? Math.max(u.weight, 1) : 0), 0);
 
     const submitRoute = (e: React.FormEvent) => {
         e.preventDefault();
@@ -138,6 +175,10 @@ export default function ProjectsShow({
             .split(',')
             .map((s) => s.trim())
             .filter(Boolean);
+        const allowed_cidrs = keyForm.data.cidrsText
+            .split(',')
+            .map((s) => s.trim())
+            .filter(Boolean);
         router.post(
             `/projects/${project.id}/api-keys`,
             {
@@ -147,8 +188,9 @@ export default function ProjectsShow({
                 monthly_quota: keyForm.data.monthly_quota ? Number(keyForm.data.monthly_quota) : null,
                 rate_limit_rpm: keyForm.data.rate_limit_rpm ? Number(keyForm.data.rate_limit_rpm) : null,
                 scopes,
+                allowed_cidrs,
             },
-            { onSuccess: () => keyForm.reset('name') },
+            { onSuccess: () => keyForm.reset('name', 'cidrsText') },
         );
     };
 
@@ -218,6 +260,7 @@ export default function ProjectsShow({
                         [
                             ['overview', 'Overview'],
                             ['routes', `API Routes (${routes.length})`],
+                            ['upstreams', `Upstreams (${upstreams.length})`],
                             ['keys', `API Keys (${apiKeys.length})`],
                             ['ratelimits', `Rate Limits (${rateLimits.length})`],
                             ['usage', 'Usage'],
@@ -340,6 +383,91 @@ export default function ProjectsShow({
                     </div>
                 )}
 
+                {tab === 'upstreams' && (
+                    <div className="space-y-6">
+                        <div className={`${cardCls} p-5 space-y-4`}>
+                            <div>
+                                <h2 className="text-sm font-medium flex items-center gap-2">
+                                    <GitBranch className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
+                                    Weighted Upstream Pool &amp; Canary Load Balancing
+                                </h2>
+                                <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                                    Add multiple upstream backends with relative weights (e.g. 90 primary / 10 canary). GateFlow automatically fails
+                                    over when a target&apos;s circuit breaker opens. When empty, traffic uses the default Upstream Base URL.
+                                </p>
+                            </div>
+                            <form onSubmit={submitUpstream} className="grid gap-3 sm:grid-cols-5">
+                                <input
+                                    value={upstreamForm.data.name}
+                                    onChange={(e) => upstreamForm.setData('name', e.target.value)}
+                                    placeholder="Target Name (e.g. Primary v1)"
+                                    required
+                                    className={inputCls}
+                                />
+                                <input
+                                    value={upstreamForm.data.url}
+                                    onChange={(e) => upstreamForm.setData('url', e.target.value)}
+                                    placeholder="https://api-v2.internal.example.com"
+                                    required
+                                    className={`${inputCls} sm:col-span-2 font-mono`}
+                                />
+                                <input
+                                    type="number"
+                                    min={1}
+                                    max={1000}
+                                    value={upstreamForm.data.weight}
+                                    onChange={(e) => upstreamForm.setData('weight', e.target.value)}
+                                    placeholder="Weight (1-1000)"
+                                    required
+                                    className={inputCls}
+                                />
+                                <button
+                                    type="submit"
+                                    className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-500"
+                                >
+                                    <Plus className="h-4 w-4" />
+                                    Add Target
+                                </button>
+                            </form>
+                        </div>
+
+                        <div className={`${cardCls} p-5`}>
+                            {upstreams.length === 0 ? (
+                                <p className="text-sm text-slate-500 dark:text-slate-400">
+                                    No pool targets configured — 100% of traffic routes to{' '}
+                                    <code className="font-mono">{project.upstream_base_url}</code>.
+                                </p>
+                            ) : (
+                                <div className="divide-y divide-slate-200 dark:divide-slate-800/60">
+                                    {upstreams.map((u) => {
+                                        const pct = totalUpstreamWeight > 0 ? Math.round((Math.max(u.weight, 1) / totalUpstreamWeight) * 100) : 0;
+                                        return (
+                                            <div key={u.id} className="flex flex-wrap items-center justify-between gap-3 py-3 text-sm">
+                                                <div>
+                                                    <p className="font-medium">
+                                                        {u.name}{' '}
+                                                        <span className="ml-1.5 rounded bg-indigo-50 px-2 py-0.5 text-xs font-mono text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-300">
+                                                            Weight {u.weight} ({pct}%)
+                                                        </span>
+                                                    </p>
+                                                    <code className="text-xs text-slate-500 dark:text-slate-400">{u.url}</code>
+                                                </div>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => router.delete(`/projects/${project.id}/upstreams/${u.id}`)}
+                                                    className="rounded p-1.5 text-slate-500 hover:text-rose-600 dark:text-slate-400 dark:hover:text-rose-400"
+                                                >
+                                                    <Trash2 className="h-4 w-4" />
+                                                </button>
+                                            </div>
+                                        );
+                                    })}
+                                </div>
+                            )}
+                        </div>
+                    </div>
+                )}
+
                 {tab === 'keys' && (
                     <div className="space-y-6">
                         <form onSubmit={submitKey} className={`${cardCls} p-5 grid gap-3 sm:grid-cols-3`}>
@@ -382,6 +510,12 @@ export default function ProjectsShow({
                                 placeholder="Override Monthly Quota (optional)"
                                 className={inputCls}
                             />
+                            <input
+                                value={keyForm.data.cidrsText}
+                                onChange={(e) => keyForm.setData('cidrsText', e.target.value)}
+                                placeholder="Allowed IPs / CIDRs (optional, e.g. 203.0.113.0/24, 10.0.0.5)"
+                                className={`${inputCls} sm:col-span-3 font-mono`}
+                            />
                             <div className="sm:col-span-3 flex justify-end">
                                 <button
                                     type="submit"
@@ -414,6 +548,12 @@ export default function ProjectsShow({
                                                     </span>
                                                 </p>
                                                 <code className="text-xs text-slate-500 dark:text-slate-400">{k.prefix}_••••••••</code>
+                                                {k.allowed_cidrs && (
+                                                    <div className="mt-1 inline-flex items-center gap-1 rounded bg-indigo-50 px-2 py-0.5 text-[11px] font-mono text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-300">
+                                                        <Shield className="h-3 w-3" />
+                                                        CIDRs: {k.allowed_cidrs}
+                                                    </div>
+                                                )}
                                                 {k.scopes && k.scopes.length > 0 && (
                                                     <div className="mt-1 flex flex-wrap gap-1">
                                                         {k.scopes.map((s) => (
@@ -551,6 +691,19 @@ export default function ProjectsShow({
                                         <div>
                                             <label className="block text-xs text-slate-500 dark:text-slate-400 mb-1">Timeout (ms)</label>
                                             <input name="timeout_ms" type="number" defaultValue={project.timeout_ms} className={inputCls} />
+                                        </div>
+                                        <div className="sm:col-span-2">
+                                            <label className="block text-xs text-slate-500 dark:text-slate-400 mb-1">
+                                                Redis Outage Policy (Rate Limit &amp; Quota Failover)
+                                            </label>
+                                            <select
+                                                name="fail_open_on_redis_error"
+                                                defaultValue={project.fail_open_on_redis_error ? 'true' : 'false'}
+                                                className={inputCls}
+                                            >
+                                                <option value="false">Fail Closed (Return 503 if Redis is unreachable — Strict Protection)</option>
+                                                <option value="true">Fail Open (Allow traffic through if Redis is unreachable — High Availability)</option>
+                                            </select>
                                         </div>
                                         <div className="sm:col-span-2 flex justify-end">
                                             <button
