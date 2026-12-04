@@ -33,6 +33,7 @@ jobs:
           --health-retries=10
 
     env:
+      APP_ENV: testing
       DATABASE_URL: postgres://postgres@127.0.0.1:5433/gateflow
       REDIS_URL: redis://127.0.0.1:6380
       APP_KEY: base64:9FtoA3uTadwQ0f9xA+w/5qvFUP2jDX2tsdg6IBDZSF4=
@@ -61,7 +62,7 @@ jobs:
 
       - name: Run migrations & Go tests with race detector
         run: |
-          go run . migrate
+          go run . migrate --force
           go test -race ./...
 
       - name: Build binary
