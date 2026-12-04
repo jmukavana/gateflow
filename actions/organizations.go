@@ -144,7 +144,7 @@ func ComputeAuditEntryHash(prevHash string, orgID, userID *int64, action, resour
 	}
 	var m, addr string
 	if meta != nil {
-		m = *meta
+		m = canonicalizeAuditJSON(*meta)
 	}
 	if ip != nil {
 		addr = *ip
@@ -152,6 +152,24 @@ func ComputeAuditEntryHash(prevHash string, orgID, userID *int64, action, resour
 	payload := fmt.Sprintf("%s|%d|%d|%s|%s|%s|%s|%s", prevHash, o, u, action, resourceType, resourceID, m, addr)
 	sum := sha256.Sum256([]byte(payload))
 	return hex.EncodeToString(sum[:])
+}
+
+// canonicalizeAuditJSON normalizes JSON formatting so hashes remain identical after
+// PostgreSQL JSONB storage (which alters whitespace and key ordering).
+func canonicalizeAuditJSON(raw string) string {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return ""
+	}
+	var v any
+	if err := json.Unmarshal([]byte(raw), &v); err != nil {
+		return raw
+	}
+	norm, err := json.Marshal(v)
+	if err != nil {
+		return raw
+	}
+	return string(norm)
 }
 
 func RecordAuditLog(ctx context.Context, orgID, userID *int64, action, resourceType, resourceID string, meta map[string]any, ip string) error {

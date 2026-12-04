@@ -69,13 +69,13 @@ func TestAPIKeyIPAllowlistAndMultiPepperRotation(t *testing.T) {
 		t.Fatalf("expected ip_not_allowed error, got %s", resp.Body)
 	}
 
-	// 2. Key allowing loopback succeeds and preserves AllowedCIDRs on rotation
+	// 2. Key allowing httptest default client IP (192.0.2.1) & loopback succeeds and preserves AllowedCIDRs on rotation
 	allowedKeyModel, allowedKey, err := actions.CreateAPIKey(client.Context(), actions.CreateAPIKeyParams{
 		OrganizationID: org.ID,
 		ProjectID:      project.ID,
-		Name:           "Loopback Key",
+		Name:           "Allowed CIDR Key",
 		Environment:    "live",
-		AllowedCIDRs:   []string{"127.0.0.1", "::1"},
+		AllowedCIDRs:   []string{"192.0.2.0/24", "127.0.0.1", "::1"},
 		ActorUserID:    owner.ID,
 	}, pepper)
 	if err != nil {
@@ -87,7 +87,7 @@ func TestAPIKeyIPAllowlistAndMultiPepperRotation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if rotatedModel.AllowedCIDRs == nil || !strings.Contains(*rotatedModel.AllowedCIDRs, "127.0.0.1/32") {
+	if rotatedModel.AllowedCIDRs == nil || !strings.Contains(*rotatedModel.AllowedCIDRs, "192.0.2.0/24") {
 		t.Fatalf("expected AllowedCIDRs preserved on rotation, got %v", rotatedModel.AllowedCIDRs)
 	}
 	client.WithToken(rotatedRaw).Get(fmt.Sprintf("/api/gw/%s/ping", project.Slug)).AssertOK()

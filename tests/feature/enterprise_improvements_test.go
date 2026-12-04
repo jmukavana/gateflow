@@ -289,7 +289,7 @@ func TestGatewayEnforcesMaxConcurrencyFromPlan(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	_, rawKey, _ := actions.CreateAPIKey(client.Context(), actions.CreateAPIKeyParams{
+	_, rawKey, err := actions.CreateAPIKey(client.Context(), actions.CreateAPIKeyParams{
 		OrganizationID: org.ID,
 		ProjectID:      project.ID,
 		PlanID:         &plan.ID,
@@ -297,6 +297,9 @@ func TestGatewayEnforcesMaxConcurrencyFromPlan(t *testing.T) {
 		Environment:    "live",
 		ActorUserID:    owner.ID,
 	}, config.From(client.Context()).App.Key)
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	var wg sync.WaitGroup
 	wg.Add(1)
@@ -306,7 +309,12 @@ func TestGatewayEnforcesMaxConcurrencyFromPlan(t *testing.T) {
 	}()
 
 	// Wait until request #1 is actively executing against upstream
-	<-started
+	select {
+	case <-started:
+	case <-time.After(5 * time.Second):
+		close(release)
+		t.Fatal("timed out waiting for first request to reach upstream")
+	}
 
 	// Request #2 while #1 is in flight must be rejected with 429 concurrency_limit_exceeded
 	r2 := client.WithToken(rawKey).Get(fmt.Sprintf("/api/gw/%s/work", project.Slug)).AssertStatus(http.StatusTooManyRequests)
