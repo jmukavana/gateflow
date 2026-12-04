@@ -22,7 +22,7 @@ const configInvalidateChannel = "gf:cfg:invalidate"
 // ProjectSnapshot bundles all Control Plane metadata needed to process a gateway
 // request without touching PostgreSQL on the hot path.
 type ProjectSnapshot struct {
-	Project models.Project       `json:"project"`
+	Project models.Project         `json:"project"`
 	Routes  []models.UpstreamRoute `json:"routes"`
 	Rules   []models.RateLimitRule `json:"rules"`
 	Plans   map[int64]models.Plan  `json:"plans"`
@@ -45,11 +45,11 @@ type ConfigCache struct {
 	L1TTL  time.Duration
 	L2TTL  time.Duration
 
-	l1       sync.Map // key: "orgID:slug" -> l1Entry
-	plansL1  sync.Map // key: planID (int64) -> planL1Entry
-	sf       singleflight.Group
-	planSF   singleflight.Group
-	subOnce  sync.Once
+	l1      sync.Map // key: "orgID:slug" -> l1Entry
+	plansL1 sync.Map // key: planID (int64) -> planL1Entry
+	sf      singleflight.Group
+	planSF  singleflight.Group
+	subOnce sync.Once
 }
 
 func NewConfigCache(client *redis.Client, l1TTL, l2TTL time.Duration) *ConfigCache {

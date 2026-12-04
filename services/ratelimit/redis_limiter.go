@@ -123,7 +123,9 @@ return {1, math.floor(tokens), reset, 0}
 // tokens are consumed. Phase 2 commits all rules only when every rule passes.
 // KEYS[i] = scope key prefix for rule i (1..N)
 // ARGV layout per rule (5 entries per rule):
-//   algo (1=fixed_window, 2=sliding_window, 3=token_bucket), limit, window, burst, ttl
+//
+//	algo (1=fixed_window, 2=sliding_window, 3=token_bucket), limit, window, burst, ttl
+//
 // Returns {allowed (1/0), winning_idx (1..N), remaining, reset_unix, retry_after_sec}
 var multiRuleScript = redis.NewScript(`
 local now = redis.call("TIME")
