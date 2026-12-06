@@ -1,0 +1,65 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# GateFlow orb resume script
+# Fast, idempotent authentication, reconnect, or repair steps
+# Must complete within 10 seconds
+
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$REPO_ROOT"
+
+# 1. Ensure Docker daemon is running (for database services)
+if ! docker info >/dev/null 2>&1; then
+    echo "Starting Docker daemon..."
+    systemctl start docker 2>/dev/null || service docker start 2>/dev/null || true
+    # Wait briefly for Docker to be ready
+    for i in {1..10}; do
+        if docker info >/dev/null 2>&1; then
+            break
+        fi
+        sleep 0.5
+    done
+fi
+
+# 2. Ensure database services are running
+if docker compose version >/dev/null 2>&1 || command -v docker-compose >/dev/null 2>&1; then
+    COMPOSE_CMD="docker compose"
+    if ! docker compose version >/dev/null 2>&1; then
+        COMPOSE_CMD="docker-compose"
+    fi
+    
+    # Check if postgres and redis are running
+    if ! $COMPOSE_CMD ps postgres 2>/dev/null | grep -q "Up" || \
+       ! $COMPOSE_CMD ps redis 2>/dev/null | grep -q "Up"; then
+        echo "Starting database services..."
+        $COMPOSE_CMD up -d postgres redis mailpit >/dev/null 2>&1
+        
+        # Quick health check
+        for i in {1..10}; do
+            if $COMPOSE_CMD exec -T postgres pg_isready -U postgres -d gateflow >/dev/null 2>&1 && \
+               $COMPOSE_CMD exec -T redis redis-cli ping >/dev/null 2>&1; then
+                break
+            fi
+            sleep 0.5
+        done
+    fi
+fi
+
+# 3. Verify .env exists
+if [ ! -f .env ]; then
+    cp -- .env.example .env
+    echo "Created missing .env from .env.example"
+fi
+
+# 4. Ensure Go modules are up to date (fast check)
+if [ go.mod -nt go.sum ] || [ go.sum -nt go.mod ]; then
+    go mod download >/dev/null 2>&1
+    go mod verify >/dev/null 2>&1
+fi
+
+# 5. Ensure npm dependencies are installed (fast check)
+if [ package.json -nt node_modules/.package-lock.json ] 2>/dev/null || [ ! -d node_modules ]; then
+    npm ci --prefer-offline --no-audit --no-fund >/dev/null 2>&1
+fi
+
+exit 0

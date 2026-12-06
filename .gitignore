@@ -8,3 +8,4 @@
 .env
 /storage/framework/air
 /storage/framework/air-queue
+.amp/portals/*
