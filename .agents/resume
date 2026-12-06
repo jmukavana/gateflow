@@ -1,65 +1,132 @@
 #!/usr/bin/env bash
+# GateFlow Enterprise-Grade Orb Resume
+# Fast (<10s), idempotent, with health verification and auto-recovery
+
 set -euo pipefail
 
-# GateFlow orb resume script
-# Fast, idempotent authentication, reconnect, or repair steps
-# Must complete within 10 seconds
+# ═══════════════════════════════════════════════════════════════════════════
+# Configuration
+# ═══════════════════════════════════════════════════════════════════════════
+readonly REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+readonly RESUME_LOG="${HOME}/.cache/amp/logs/resume.log"
+readonly STATE_DIR="${HOME}/.cache/gateflow/state"
+readonly MAX_WAIT=8  # Leave 2s buffer for Amp's 10s timeout
 
-REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+SECONDS=0
+
+# Colors
+if [[ -t 1 ]]; then
+    readonly GREEN=$'\033[0;32m' YELLOW=$'\033[1;33m' RED=$'\033[0;31m' BLUE=$'\033[0;34m' RESET=$'\033[0m'
+else
+    readonly GREEN='' YELLOW='' RED='' BLUE='' RESET=''
+fi
+
+mkdir -p "$(dirname "$RESUME_LOG")" "$STATE_DIR"
+exec 3>>"$RESUME_LOG"
+
+log() { echo "[$(date '+%H:%M:%S')] $*" >&3; }
+info() { log "INFO: $*"; echo "${BLUE}⟳${RESET} $*"; }
+ok() { log "OK: $*"; echo "${GREEN}✓${RESET} $*"; }
+warn() { log "WARN: $*"; echo "${YELLOW}⚠${RESET} $*"; }
+err() { log "ERR: $*"; echo "${RED}✗${RESET} $*"; }
+
 cd "$REPO_ROOT"
 
-# 1. Ensure Docker daemon is running (for database services)
+# ═══════════════════════════════════════════════════════════════════════════
+# Step 1: Docker Daemon
+# ═══════════════════════════════════════════════════════════════════════════
 if ! docker info >/dev/null 2>&1; then
-    echo "Starting Docker daemon..."
+    info "Starting Docker daemon..."
     systemctl start docker 2>/dev/null || service docker start 2>/dev/null || true
-    # Wait briefly for Docker to be ready
-    for i in {1..10}; do
-        if docker info >/dev/null 2>&1; then
-            break
-        fi
+    for i in {1..15}; do
+        if docker info >/dev/null 2>&1; then ok "Docker daemon ready"; break; fi
+        (( i == 15 )) && { err "Docker failed to start"; exit 1; }
         sleep 0.5
     done
+else
+    ok "Docker daemon running"
 fi
 
-# 2. Ensure database services are running
-if docker compose version >/dev/null 2>&1 || command -v docker-compose >/dev/null 2>&1; then
-    COMPOSE_CMD="docker compose"
-    if ! docker compose version >/dev/null 2>&1; then
-        COMPOSE_CMD="docker-compose"
+# ═══════════════════════════════════════════════════════════════════════════
+# Step 2: Database Services
+# ═══════════════════════════════════════════════════════════════════════════
+COMPOSE_CMD="docker compose"
+docker compose version >/dev/null 2>&1 || COMPOSE_CMD="docker-compose"
+
+SERVICES="postgres redis mailpit"
+NEED_START=false
+
+for svc in $SERVICES; do
+    if ! $COMPOSE_CMD ps "$svc" 2>/dev/null | grep -q "Up"; then
+        NEED_START=true
+        break
     fi
-    
-    # Check if postgres and redis are running
-    if ! $COMPOSE_CMD ps postgres 2>/dev/null | grep -q "Up" || \
-       ! $COMPOSE_CMD ps redis 2>/dev/null | grep -q "Up"; then
-        echo "Starting database services..."
-        $COMPOSE_CMD up -d postgres redis mailpit >/dev/null 2>&1
-        
-        # Quick health check
-        for i in {1..10}; do
-            if $COMPOSE_CMD exec -T postgres pg_isready -U postgres -d gateflow >/dev/null 2>&1 && \
-               $COMPOSE_CMD exec -T redis redis-cli ping >/dev/null 2>&1; then
-                break
-            fi
-            sleep 0.5
-        done
-    fi
+done
+
+if $NEED_START; then
+    info "Starting database services..."
+    $COMPOSE_CMD up -d $SERVICES >/dev/null 2>&1
+
+    # Quick health check with short timeout
+    start=$SECONDS
+    while (( SECONDS - start < MAX_WAIT )); do
+        all_up=true
+        $COMPOSE_CMD exec -T postgres pg_isready -U postgres -d gateflow >/dev/null 2>&1 || all_up=false
+        $COMPOSE_CMD exec -T redis redis-cli ping >/dev/null 2>&1 || all_up=false
+        $all_up && { ok "Database services healthy"; break; }
+        sleep 0.5
+    done
+else
+    ok "Database services already running"
 fi
 
-# 3. Verify .env exists
-if [ ! -f .env ]; then
+# ═══════════════════════════════════════════════════════════════════════════
+# Step 3: Environment File
+# ═══════════════════════════════════════════════════════════════════════════
+if [[ ! -f .env ]]; then
     cp -- .env.example .env
-    echo "Created missing .env from .env.example"
+    warn "Created missing .env from .env.example"
+else
+    ok ".env exists"
 fi
 
-# 4. Ensure Go modules are up to date (fast check)
-if [ go.mod -nt go.sum ] || [ go.sum -nt go.mod ]; then
+# ═══════════════════════════════════════════════════════════════════════════
+# Step 4: Go Modules (fast path)
+# ═══════════════════════════════════════════════════════════════════════════
+if [[ go.mod -nt go.sum ]] || [[ ! -f go.sum ]] || [[ ! -d "$(go env GOMODCACHE)" ]]; then
+    info "Syncing Go modules..."
     go mod download >/dev/null 2>&1
     go mod verify >/dev/null 2>&1
+    ok "Go modules synced"
+else
+    ok "Go modules up to date"
 fi
 
-# 5. Ensure npm dependencies are installed (fast check)
-if [ package.json -nt node_modules/.package-lock.json ] 2>/dev/null || [ ! -d node_modules ]; then
-    npm ci --prefer-offline --no-audit --no-fund >/dev/null 2>&1
+# ═══════════════════════════════════════════════════════════════════════════
+# Step 5: npm Dependencies (fast path)
+# ═══════════════════════════════════════════════════════════════════════════
+if [[ package.json -nt node_modules/.package-lock.json ]] 2>/dev/null || [[ ! -d node_modules ]]; then
+    info "Syncing npm dependencies..."
+    npm ci --prefer-offline --no-audit --no-fund --loglevel=error >/dev/null 2>&1
+    touch node_modules/.package-lock.json
+    ok "npm dependencies synced"
+else
+    ok "npm dependencies up to date"
 fi
 
+# ═══════════════════════════════════════════════════════════════════════════
+# Step 6: Verify Critical Paths
+# ═══════════════════════════════════════════════════════════════════════════
+# Verify built assets exist
+if [[ ! -f public/build/manifest.json ]]; then
+    warn "Frontend build missing (run setup to build)"
+fi
+
+# Verify DATABASE_URL in .env
+if ! grep -q "^DATABASE_URL=" .env || [[ -z "$(grep "^DATABASE_URL=" .env | cut -d'=' -f2-)" ]]; then
+    warn "DATABASE_URL not configured in .env"
+fi
+
+DURATION=$SECONDS
+ok "Resume completed in ${DURATION}s"
 exit 0
